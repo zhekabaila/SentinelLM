@@ -1,0 +1,6 @@
+.env
+data/soc.db
+data/raw/*.pcap
+.venv
+__pycache__
+reports/*.png

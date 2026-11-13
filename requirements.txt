@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+pydantic
+pydantic-settings
+httpx
+jinja2
+pyyaml
+pandas
+scikit-learn
+matplotlib
+streamlit
+pytest
+python-dotenv

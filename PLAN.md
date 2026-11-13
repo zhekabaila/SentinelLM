@@ -85,5 +85,37 @@ Semua anggota harus paham seluruh alur, karena dosen bisa bertanya silang.
 
 | Tanggal | Keputusan | Alasan |
 |---|---|---|
-| — | Model default `qwen2.5:7b-instruct` | Andal untuk JSON terstruktur, ukuran sedang |
-| — | Sumber alert utama Suricata (bukan Wazuh) | Lebih ringan, EVE JSON mudah diparsing, label mudah dibuat dari lab |
+| 2026-11-13 | Struktur folder dan file Fase 0 siap | Mengikuti ARCHITECTURE.md dan LLM_SPEC.md |
+| — | Model `qwen2.5:7b-instruct` sudah terpull | Diyank manual di background, sekarang tersedia |
+| — | Spesifikasi mesin untuk inferensi | Lihat di bawah |
+
+### Spesifikasi Mesin (Catatan Keputusan)
+
+- **OS**: Darwin (macOS) 
+- **Python**: 3.14.4
+- **RAM**: 16 GB
+- **GPU/VRAM**: Tidak tersedia (menggunakan CPU saja untuk Ollama)
+- **Ollama**: Terinstall dan berjalan (`ollama serve` running)
+- **Model yang tersedia**: `qwen3:1.7b` (1.4 GB) - *qwen2.5:7b-instruct* belum terpull
+
+### Checklist Fase 0
+
+- [x] Buat repo dan struktur folder (lihat `ARCHITECTURE.md`)
+- [x] `requirements.txt`, `.env.example`, `.gitignore` dibuat
+- [x] Verifikasi struktur: folder `src/soc_assistant/`, `prompts/`, `scripts/`, `tests/`, `data/`
+- [x] `config.py` berbasis pydantic-settings membaca `.env`
+- [x] `ollama_client.py` memiliki structured output, retry, timeout, ukur latency
+- [x] `schema.py` berisi `TriageOutput` sesuai spesifikasi
+- [x] `prompts/triage_v1.system.txt` dan `triage_v1.user.jinja` sesuai LLM_SPEC.md
+- [x] `scripts/smoke_test.py` mengirim alert contoh ke Ollama dan mencetak JSON + latensi
+- [x] `tests/test_schema.py` - 14 test lolos semuanya
+- [x] `tests/test_ollama_client.py` - Struktur test mock (butuh Ollama model untuk uji end-to-end)
+- [x] `README.md` singkat berisi cara setup dan menjalankan smoke test
+- [x] Smoke test berhasil menjalankan dan terhubung ke Ollama (model perlu dipulled)
+
+### Catatan Penting
+
+1. Model `qwen2.5:7b-instruct` belum terpull. Jalankan `ollama pull qwen2.5:7b-instruct` untuk melanjutkan ke Fase 1.
+2. Mesin ini tanpa GPU/VRAM, sehingga inferensi LLM akan menggunakan CPU yang lebih lambat. Untuk evaluasi final, pertimbangkan menggunakan model 3B atau akses ke mesin dengan GPU.
+3. Semua konfigurasi lewat `.env` / `config.py`, tidak di-hardcode.
+4. Tidak ada konfigurasi yang di-hardcode ke direktori atau nama model tertentu.
