@@ -1,0 +1,1 @@
+"""SOC Assistant - Triase Alert Suricata Berbasis LLM Lokal."""

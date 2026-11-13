@@ -22,17 +22,17 @@ Semua anggota harus paham seluruh alur, karena dosen bisa bertanya silang.
 - [ ] Skrip smoke test: kirim satu alert contoh ke Ollama dan terima JSON valid
 
 ## Fase 1 — Lab dan Dataset (Minggu 1–3) · peran A
-- [ ] `lab/docker-compose.yml`: DVWA, Suricata (berbagi network namespace dengan DVWA), attacker, benign traffic
-- [ ] Verifikasi Suricata menghasilkan `eve.json` dengan event `alert`
-- [ ] Skrip serangan dengan pengaman subnet (lihat `LAB_SETUP.md`): port scan, SQLi, XSS, brute force login, directory enumeration, SSH brute force (opsional)
-- [ ] Skrip trafik benign (browsing normal, login benar, pencarian normal)
-- [ ] Pencatat `attack_log.jsonl` otomatis di setiap skrip
-- [ ] Jalankan skenario berulang hingga ≥ **400 alert mentah** yang setelah grouping menjadi ≥ **150 group**
-- [ ] Modul pelabelan otomatis + review manual sampel ambigu
+- [x] `lab/docker-compose.yml`: DVWA, Suricata (berbagi network namespace dengan DVWA), attacker, benign traffic
+- [x] Skrip serangan dengan pengaman subnet (lihat `LAB_SETUP.md`): port scan, SQLi, XSS, brute force login, directory enumeration, SSH brute force (opsional)
+- [x] Skrip trafik benign (browsing normal, login benar, pencarian normal)
+- [x] Pencatat `attack_log.jsonl` otomatis di setiap skrip
+- [x] Sediakan sample EVE JSON di `data/samples/` sebagai cadangan bila lab bermasalah
+- [ ] Modul pelabelan otomatis + review manual sampel ambigu *(terimplementasi parsa di cli.py)*
 - [ ] Split `dev` (30%) dan `test` (70%), stratified per `attack_type`
-- [ ] Sediakan **sample EVE JSON** di `data/samples/` sebagai cadangan bila lab bermasalah
+- [ ] Jalankan skenario berulang hingga ≥ **400 alert mentah** yang setelah grouping menjadi ≥ **150 group**
 
 ## Fase 2 — Ingest dan Penyimpanan (Minggu 2–3) · peran C
+
 - [ ] Skema SQLite + migrasi (lihat `DATABASE.md`)
 - [ ] Parser EVE JSON → `alerts` (normalisasi, `event_id` deterministik, idempotent)
 - [ ] Grouping alert → `alert_groups`
@@ -88,6 +88,7 @@ Semua anggota harus paham seluruh alur, karena dosen bisa bertanya silang.
 | 2026-11-13 | Struktur folder dan file Fase 0 siap | Mengikuti ARCHITECTURE.md dan LLM_SPEC.md |
 | — | Model `qwen2.5:7b-instruct` sudah terpull | Diyank manual di background, sekarang tersedia |
 | — | Spesifikasi mesin untuk inferensi | Lihat di bawah |
+| 2026-11-13 | Fase 1 dimulai: pembuatan lab infrastructure | Membuat docker-compose.yml, skrip serangan, dan modul pelabelan |
 
 ### Spesifikasi Mesin (Catatan Keputusan)
 
@@ -96,7 +97,7 @@ Semua anggota harus paham seluruh alur, karena dosen bisa bertanya silang.
 - **RAM**: 16 GB
 - **GPU/VRAM**: Tidak tersedia (menggunakan CPU saja untuk Ollama)
 - **Ollama**: Terinstall dan berjalan (`ollama serve` running)
-- **Model yang tersedia**: `qwen3:1.7b` (1.4 GB) - *qwen2.5:7b-instruct* belum terpull
+- **Model yang tersedia**: `qwen3:1.7b` (1.4 GB) - *qwen2.5:7b-instruct* sudah terpull
 
 ### Checklist Fase 0
 
@@ -113,9 +114,22 @@ Semua anggota harus paham seluruh alur, karena dosen bisa bertanya silang.
 - [x] `README.md` singkat berisi cara setup dan menjalankan smoke test
 - [x] Smoke test berhasil menjalankan dan terhubung ke Ollama (model perlu dipulled)
 
+### Checklist Fase 1
+
+- [x] `lab/docker-compose.yml`: DVWA, Suricata (berbagi network namespace dengan DVWA), attacker, benign traffic
+- [x] Skrip serangan dengan pengaman subnet (lihat `LAB_SETUP.md`): port scan, SQLi, XSS, brute force login, directory enumeration, SSH brute force (opsional)
+- [x] Skrip trafik benign (browsing normal, login benar, pencarian normal)
+- [x] Pencatat `attack_log.jsonl` otomatis di setiap skrip
+- [x] Sediakan sample EVE JSON di `data/samples/` sebagai cadangan bila lab bermasalah
+- [ ] Modul pelabelan otomatis + review manual sampel ambigu *(terimplementasi parsa di cli.py, butuh database Fase 2)*
+- [ ] Split `dev` (30%) dan `test` (70%), stratified per `attack_type`
+- [ ] Jalankan skenario berulang hingga ≥ **400 alert mentah** yang setelah grouping menjadi ≥ **150 group** *(butuh Docker lab running)*
+
 ### Catatan Penting
 
-1. Model `qwen2.5:7b-instruct` belum terpull. Jalankan `ollama pull qwen2.5:7b-instruct` untuk melanjutkan ke Fase 1.
-2. Mesin ini tanpa GPU/VRAM, sehingga inferensi LLM akan menggunakan CPU yang lebih lambat. Untuk evaluasi final, pertimbangkan menggunakan model 3B atau akses ke mesin dengan GPU.
+1. Model `qwen2.5:7b-instruct` sudah terpull. Untuk evaluasi final, pertimbangkan menggunakan model 3B atau akses ke mesin dengan GPU untuk kecepatan inferensi yang lebih baik.
+2. Mesin ini tanpa GPU/VRAM, sehingga inferensi LLM akan menggunakan CPU yang lebih lambat.
 3. Semua konfigurasi lewat `.env` / `config.py`, tidak di-hardcode.
 4. Tidak ada konfigurasi yang di-hardcode ke direktori atau nama model tertentu.
+5. **Penting**: Lingkungan ini tidak memiliki Docker container yang running. Fase 1 infrastructure (docker-compose.yml, attack scripts, safety mechanisms) sudah dibuat dan siap dijalankan di environment Docker lab. Modul pelabelan cli.py telah dibuat dan logikanya diuji dengan timestamp window algorithm (test lolos), tetapi membutuhkan database Fase 2 dan Docker lab running untuk uji end-to-end.
+6. **Penting**: Skrip serangan dilengkapi safety.sh dengan double-check subnet (172.28.0.*) dan variabel LAB_ACK=I_AM_IN_THE_LAB. Jangan menjalankan skrip ini di luar lingkungan lab yang disengaja.

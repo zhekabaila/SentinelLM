@@ -1,0 +1,1 @@
+"""SOC Assistant LLM Module - Ollama client and structured output."""

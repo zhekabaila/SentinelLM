@@ -1,0 +1,97 @@
+[
+  {
+    "timestamp": "2026-11-20T08:15:00.123Z",
+    "flow_id": "172.28.0.10:49723->172.28.0.20:80",
+    "signature_id": 2024311,
+    "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT) (ID 2024311)",
+    "category": "attempted-recon",
+    "src_ip": "172.28.0.10",
+    "src_port": 49723,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "tcp",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT) (ID 2024311)",
+      "severity": 2
+    },
+    "payload_printable": "id=' UNION SELECT NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL--",
+    "event_type": "alert"
+  },
+  {
+    "timestamp": "2026-11-20T08:15:01.456Z",
+    "flow_id": "172.28.0.11:51234->172.28.0.20:80",
+    "signature_id": 1345678,
+    "signature": "ET INFO Potential XSS Attack Attempt (ID 1345678)",
+    "category": "attempted-recon",
+    "src_ip": "172.28.0.11",
+    "src_port": 51234,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "tcp",
+    "alert": {
+      "signature_id": 1345678,
+      "signature": "ET INFO Potential XSS Attack Attempt (ID 1345678)",
+      "severity": 1
+    },
+    "payload_printable": "<script>alert('xss')</script>",
+    "event_type": "alert"
+  },
+  {
+    "timestamp": "2026-11-20T08:15:02.789Z",
+    "flow_id": "172.28.0.10:49724->172.28.0.20:22",
+    "signature_id": 2102185,
+    "signature": "ET INFO SSH Brute Force Attempt (ID 2102185)",
+    "category": "brute_force",
+    "src_ip": "172.28.0.10",
+    "src_port": 49724,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 22,
+    "proto": "tcp",
+    "alert": {
+      "signature_id": 2102185,
+      "signature": "ET INFO SSH Brute Force Attempt (ID 2102185)",
+      "severity": 1
+    },
+    "payload_printable": "SSH attempt with password: admin123",
+    "event_type": "alert"
+  },
+  {
+    "timestamp": "2026-11-20T08:15:03.012Z",
+    "flow_id": "172.28.0.10:49725->172.28.0.20:80",
+    "signature_id": 2021444,
+    "signature": "ET INFO Directory Traversal Attempt (ID 2021444)",
+    "category": "web_dir_enum",
+    "src_ip": "172.28.0.10",
+    "src_port": 49725,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "tcp",
+    "alert": {
+      "signature_id": 2021444,
+      "signature": "ET INFO Directory Traversal Attempt (ID 2021444)",
+      "severity": 1
+    },
+    "payload_printable": "..%2f..%2fetc%2fpasswd",
+    "event_type": "alert"
+  },
+  {
+    "timestamp": "2026-11-20T08:15:04.333Z",
+    "flow_id": "172.28.0.11:51235->172.28.0.20:80",
+    "signature_id": 1234567,
+    "signature": "ET INFO Benign HTTP Request (ID 1234567)",
+    "category": "benign",
+    "src_ip": "172.28.0.11",
+    "src_port": 51235,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "tcp",
+    "alert": {
+      "signature_id": 1234567,
+      "signature": "ET INFO Benign HTTP Request (ID 1234567)",
+      "severity": 1
+    },
+    "payload_printable": "GET /index.html HTTP/1.1",
+    "event_type": "alert"
+  }
+]
