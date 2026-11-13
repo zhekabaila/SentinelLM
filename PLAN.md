@@ -72,12 +72,17 @@ Semua anggota harus paham seluruh alur, karena dosen bisa bertanya silang.
 - [ ] Mode "replay" untuk demo: memutar `eve.json` seolah live
 
 ## Fase 5 — Evaluasi (Minggu 5–6) · peran B
+
+## Checklist Fase 5
+
 - [ ] Hitung baseline (Suricata severity mapping dan majority)
 - [ ] Jalankan test set untuk 3 model (`qwen2.5:7b-instruct`, `llama3.1:8b`, `qwen2.5:3b-instruct`)
 - [ ] Ablasi: dengan vs tanpa konteks enrichment
-- [ ] Uji ketahanan prompt injection
+- [ ] Uji ketahanan prompt injection + laporan injection success rate
 - [ ] Analisis kualitatif ≥ 10 false positive dan ≥ 10 false negative (lihat `EVALUATION.md`)
 - [ ] Grafik dan tabel untuk laporan
+
+## Fase 6 — Deliverable (Minggu 6–7) · peran C
 
 ## Fase 6 — Deliverable (Minggu 6–7)
 - [ ] Laporan akhir (kerangka di `REPORT_AND_DEMO.md`)
