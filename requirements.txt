@@ -9,5 +9,6 @@ pandas
 scikit-learn
 matplotlib
 streamlit
+plotly
 pytest
 python-dotenv

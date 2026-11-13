@@ -80,7 +80,6 @@ class OllamaClient:
                         )
 
                     data = resp.json()
-                    last_raw = str(data) if data else ""
 
                     # Try to validate with Pydantic
                     try:

@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 import sqlite3
 from datetime import datetime, timezone
 
@@ -253,12 +254,12 @@ def label_command(args):
                 notes += " (benign)"
 
             conn.execute(
-                """INSERT INTO labels 
+                """INSERT OR REPLACE INTO labels 
                    (group_id, gt_is_attack, gt_attack_type, gt_severity, 
                     label_source, attack_run_id, notes, split) 
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    int(matched_group_id.split("|")[0]),
+                    matched_group_id if isinstance(matched_group_id, int) else int(matched_group_id.split("|")[0]),
                     gt_is_attack,
                     gt_attack_type,
                     gt_severity,
@@ -305,7 +306,13 @@ def main():
     label_parser.set_defaults(func=label_command)
 
     args = parser.parse_args()
-    args.func(args)
+
+    if args.command == "init-db":
+        init_db_command()
+    elif args.command == "ingest":
+        ingest_command(args)
+    elif args.command == "label":
+        label_command(args)
 
 
 if __name__ == "__main__":

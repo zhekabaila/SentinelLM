@@ -3,11 +3,13 @@ import json
 import os
 import sys
 import tempfile
+import sqlite3
 
 # Add project root to path
 sys.path.insert(0, "/Users/zhekabaila/SentinelLM")
 
 from soc_assistant.cli import label_command
+from soc_assistant.config import settings
 
 
 def test_label_command_with_mock_data():
@@ -74,6 +76,51 @@ def test_label_command_with_mock_data():
         temp_path = f.name
 
     try:
+        # Hapus database lama jika ada, lalu inisialisasi baru
+        db_path = settings.DB_PATH
+        if os.path.exists(db_path):
+            os.remove(db_path)
+        
+        # Inisialisasi database dengan data minimal sebelum menjalankan label_command
+        os.makedirs(os.path.dirname(db_path) if os.path.dirname(db_path) else ".", exist_ok=True)
+        conn = sqlite3.connect(db_path)
+        conn.execute("PRAGMA foreign_keys = ON;")
+        
+        # Baca dan eksekusi skema
+        schema_path = os.path.join("/Users/zhekabaila/SentinelLM/src/soc_assistant/db/schema.sql")
+        with open(schema_path, "r", encoding="utf-8") as f:
+            schema_sql = f.read()
+        conn.executescript(schema_sql)
+        
+        # Insert data minimal: beberapa group alert yang cocok dengan src_ip/dst_ip dari test data
+        conn.execute(
+            """INSERT INTO alert_groups (group_key, signature_id, signature, source_severity, src_ip, dst_ip, dst_ports, first_ts, last_ts, alert_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("|2024311|172.28.0.10|172.28.0.20", 2024311, "ET INFO Potential SQL Injection Attack size (UNION SELECT) (ID 2024311)", 2, "172.28.0.10", "172.28.0.20", "[]", "2026-11-20T08:15:00Z", "2026-11-20T08:15:42Z", 1)
+        )
+        conn.execute(
+            """INSERT INTO alert_groups (group_key, signature_id, signature, source_severity, src_ip, dst_ip, dst_ports, first_ts, last_ts, alert_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("|2024312|172.28.0.11|172.28.0.20", 2024312, "ET INFO Benign scan activity (ID 2024312)", 1, "172.28.0.11", "172.28.0.20", "[]", "2026-11-20T08:15:01Z", "2026-11-20T08:15:05Z", 1)
+        )
+        conn.execute(
+            """INSERT INTO alert_groups (group_key, signature_id, signature, source_severity, src_ip, dst_ip, dst_ports, first_ts, last_ts, alert_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("|2024313|172.28.0.10|172.28.0.20", 2024313, "ET INFO Reconnaissance command (ID 2024313)", 1, "172.28.0.10", "172.28.0.20", "[]", "2026-11-20T08:15:02Z", "2026-11-20T08:15:10Z", 1)
+        )
+        conn.execute(
+            """INSERT INTO alert_groups (group_key, signature_id, signature, source_severity, src_ip, dst_ip, dst_ports, first_ts, last_ts, alert_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("|2024314|172.28.0.10|172.28.0.20", 2024314, "ET INFO Hydra brute force (ID 2024314)", 2, "172.28.0.10", "172.28.0.20", "[]", "2026-11-20T08:15:03Z", "2026-11-20T08:15:15Z", 1)
+        )
+        conn.execute(
+            """INSERT INTO alert_groups (group_key, signature_id, signature, source_severity, src_ip, dst_ip, dst_ports, first_ts, last_ts, alert_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            ("|2024315|172.28.0.10|172.28.0.20", 2024315, "ET INFO Web XSS attempt (ID 2024315)", 1, "172.28.0.10", "172.28.0.20", "[]", "2026-11-20T08:15:04Z", "2026-11-20T08:15:12Z", 1)
+        )
+        conn.commit()
+        conn.close()
+    
         # Panggil label_command dengan path sementara
         # Mock argparse namespace
         class Args:

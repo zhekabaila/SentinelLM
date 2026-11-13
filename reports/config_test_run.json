@@ -1,0 +1,8 @@
+{
+  "name": "test_run",
+  "split": "dev",
+  "model": "qwen2.5:7b-instruct",
+  "prompt_version": "v1",
+  "enrichment": "off",
+  "timestamp": "2026-11-13T21:25:48"
+}

@@ -1,0 +1,47 @@
+{
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "accuracy": 1.0,
+  "precision_per_class": {
+    "benign": 1.0,
+    "brute_force": 1.0,
+    "web_sqli": 1.0
+  },
+  "recall_per_class": {
+    "benign": 1.0,
+    "brute_force": 1.0,
+    "web_sqli": 1.0
+  },
+  "f1_per_class": {
+    "benign": 1.0,
+    "brute_force": 1.0,
+    "web_sqli": 1.0
+  },
+  "macro_f1": 1.0,
+  "confusion_matrix": [
+    [
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "within_one_accuracy": 1.0,
+  "t3_precision": 0.0,
+  "t3_recall": 0.0,
+  "t3_f1": 0.0,
+  "valid_json_rate": 100.0,
+  "avg_latency_ms": 0.0,
+  "avg_attempts": 1.0,
+  "inconsistency_rate": 0.0
+}

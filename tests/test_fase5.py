@@ -10,7 +10,7 @@ sys.path.insert(0, "/Users/zhekabaila/SentinelLM")
 
 from soc_assistant.eval.metrics import compute_binary_metrics, compute_multi_class_metrics, compute_eval_metrics
 from soc_assistant.eval.baselines import baseline_majority, baseline_suricata_severity, baseline_category_rule
-from soc_assistant.eval.report import save_metrics_csv, save_model_comparison, save_errors_csv, save_run_summary
+from soc_assistant.eval.report import save_metrics_csv, save_model_comparison, save_errors_csv, save_run_summary, save_config_summary
 
 
 def test_compute_binary_metrics():

@@ -1,0 +1,15 @@
+{
+  "timestamp": "2026-11-13T10:00:00Z",
+  "flow_id": "1",
+  "src_ip": "172.28.0.10",
+  "src_port": 54321,
+  "dest_ip": "172.28.0.20",
+  "dest_port": 80,
+  "proto": "tcp",
+  "alert": {
+    "signature": "ET INFO Potential SQL Injection",
+    "severity": 2
+  },
+  "srcip": "172.28.0.10",
+  "destip": "172.28.0.20"
+}

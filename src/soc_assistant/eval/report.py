@@ -152,26 +152,6 @@ def save_run_summary(run_name, metrics, path="reports/run_summary.json"):
 
 
 
-def save_config_summary(config, path):
-    """Simpan ringkasan konfigurasi."""
-    with open(path, "w") as f:
-        json.dump(config, f, indent=2)
-
-def save_config_summary(config, path):
-    """Simpan ringkasan konfigurasi."""
-    with open(path, "w") as f:
-        json.dump(config, f, indent=2)
-
-def save_config_summary(config, path):
-    """Simpan ringkasan konfigurasi."""
-    with open(path, "w") as f:
-        json.dump(config, f, indent=2)
-
-def save_config_summary(config, path):
-    """Simpan ringkasan konfigurasi."""
-    with open(path, "w") as f:
-        json.dump(config, f, indent=2)
-
 def save_config_summary(config, path="reports/config_summary.json"):
     """Simpan ringkasan konfigurasi."""
     with open(path, "w") as f:
