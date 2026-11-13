@@ -40,13 +40,32 @@ Semua anggota harus paham seluruh alur, karena dosen bisa bertanya silang.
 - [ ] Unit test parser, grouping, enrichment
 
 ## Fase 3 — Modul Triase LLM (Minggu 3–4) · peran B
-- [ ] Klien Ollama dengan structured output (JSON schema), retry, dan timeout
-- [ ] Prompt v1 sesuai `LLM_SPEC.md`, versi disimpan di `prompts/`
-- [ ] Validasi Pydantic dan penyimpanan respons mentah
-- [ ] Guardrail prompt injection + 5 alert uji injeksi
-- [ ] Penyetelan prompt **hanya pada split dev**, catat tiap versi dan hasilnya
+
+## Checklist Fase 3
+
+- [x] Klien Ollama dengan structured output (JSON schema), retry, dan timeout
+- [x] Prompt v1 sesuai `LLM_SPEC.md`, versi disimpan di `prompts/`
+- [x] Validasi Pydantic dan penyimpanan respons mentah
+- [x] Guardrail prompt injection + 5 alert uji injeksi
+- [x] Penyetelan prompt **hanya pada split dev**, catat tiap versi dan hasilnya
 
 ## Fase 4 — Backend dan Dashboard (Minggu 4–5) · peran C
+
+## Checklist Fase 4
+
+- [ ] Endpoint API (lihat `ARCHITECTURE.md`)
+- [ ] Dashboard Streamlit: antrean alert, detail grup, tombol triase, feedback analis
+- [ ] Halaman Evaluasi: metrik, confusion matrix, daftar error
+- [ ] Mode "replay" untuk demo: memutar `eve.json` seolah live
+
+## Fase 5 — Evaluasi (Minggu 5–6) · peran B
+
+- [ ] Endpoint API (lihat `ARCHITECTURE.md`)
+- [ ] Dashboard Streamlit: antrean alert, detail grup, tombol triase, feedback analis
+- [ ] Halaman Evaluasi: metrik, confusion matrix, daftar error
+- [ ] Mode "replay" untuk demo: memutar `eve.json` seolah live
+
+## Fase 5 — Evaluasi (Minggu 5–6) · peran B
 - [ ] Endpoint API (lihat `ARCHITECTURE.md`)
 - [ ] Dashboard Streamlit: antrean alert, detail group, tombol triase, feedback analis
 - [ ] Halaman Evaluasi: metrik, confusion matrix, daftar error
