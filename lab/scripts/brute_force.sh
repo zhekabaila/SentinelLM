@@ -4,8 +4,15 @@
 # expected_severity: medium (high bila berhasil)
 # Ulangi: 6× (S5) / 3× (S6)
 # Alat: hydra
+# Jalankan: LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/brute_force.sh
 
 set -euo pipefail
+
+# Safety check - require LAB_ACK
+if [ -z "$LAB_ACK" ] || [ "$LAB_ACK" != "I_AM_IN_THE_LAB" ]; then
+    echo "DITOLAK: Set LAB_ACK=I_AM_IN_THE_LAB sebelum menjalankan skrip ini."
+    exit 1
+fi
 
 # Source safety check
 source "$(dirname "$0")/safety.sh"

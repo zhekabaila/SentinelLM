@@ -1,6 +1,6 @@
 """API routes for SOC Assistant."""
 
-from fastapi import APIRouter, HTTPException, BackgroundQueryParams
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from soc_assistant.config import settings
@@ -112,7 +112,7 @@ async def triage_group(group_id: int, request: TriageRequest = TriageRequest()):
 
 
 @router.post("/triage/batch", response_model=dict)
-async def triage_batch(background_query_params: BackgroundQueryParams):
+async def triage_batch():
     """Triase semua grup yang belum dinilai."""
     # Placeholder implementation
     return {"message": "Batch triase belum diimplementasikan", "count": 0}

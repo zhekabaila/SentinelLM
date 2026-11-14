@@ -52,19 +52,19 @@ Setelah layanan di atas berjalan, Anda bisa menjalankan perintah CLI berikut:
 
 ### Ingest Data
 ```bash
-python -m soc_assistant.cli ingest data/raw/eve.json
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli ingest data/raw/eve.json
 ```
 - Mengimport data alert EVE JSON ke database SQLite
 - Menghasilkan `event_id` deterministik (SHA1) untuk idempotensi
 
 ```bash
-python -m soc_assistant.cli ingest data/raw/eve.json --force
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli ingest data/raw/eve.json --force
 ```
 - Force ingest meskipun event_id sudah ada di database
 
 ### Label Otomatis
 ```bash
-python -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl
 ```
 - Label alert secara otomatis berdasarkan attack_log.jsonl
 - Menggunakan algoritma jendela waktu: [start_ts - 2s, end_ts + 5s]
@@ -72,64 +72,88 @@ python -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl
 - Label hanya dilabeli sekali per grup; jika attack_type berubah, label diperbarui ke manual consideration
 
 ```bash
-python -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl --recompute
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl --recompute
 ```
 - Recompute label untuk semua grup (mengabaikan status label lama)
 
 ### Triage (Evaluasi LLM)
 ```bash
-python -m soc_assistant.cli triage --split dev
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli triage --split dev
 ```
 - Jalankan triase LLM pada split dev
 - Menghasilkan hasil triase yang disimpan di database
 
 ```bash
-python -m soc_assistant.cli triage --split test --model qwen2.5:7b-instruct
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli triage --split test --model qwen2.5:7b-instruct
 ```
 - Jalankan triase LLM pada split test dengan model tertentu
 
 ### Evaluasi
 ```bash
-python -m soc_assistant.eval.run --split test --model qwen2.5:7b-instruct
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.eval.run --split test --model qwen2.5:7b-instruct --prompt-version v1 --enrichment off --name test_run
 ```
 - Jalankan evaluasi metrik (precision, recall, F1) pada split test
 
 ```bash
-python -m soc_assistant.eval.run --split dev --model qwen2.5:7b-instruct
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.eval.run --split dev --model qwen2.5:7b-instruct --prompt-version v1 --enrichment off --name test_run
 ```
 - Jalankan evaluasi metrik pada split dev
 
 ```bash
-python -m soc_assistant.eval.baseline --rule suricata_severity
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.eval.baseline --rule suricata_severity
 ```
 - Jalankan baseline comparison berdasarkan aturan Suricata
 
 ### Database & Migrasi
 ```bash
-python -m soc_assistant.cli init-db
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli init-db
 ```
 - Inisialisasi database dengan skema awal (membuat tabel dan data minimal)
 
-```bash
-python -m soc_assistant.cli migrate
-```
-- Jalankan migrasi skema (lihat migration_log untuk riwayat)
-
 ### Testing
 ```bash
-pytest -q
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src pytest -q
 ```
 - Jalankan semua unit test dengan pytest
 
 ```bash
-pytest -q tests/test_ollama_client.py
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src pytest -q tests/test_ollama_client.py
 ```
 - Jalankan hanya test klien Ollama
 
 ```bash
-pytest -q tests/test_schema.py
+cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src pytest -q tests/test_schema.py
 ```
 - Jalankan hanya test schema/validasi
+
+### Skrip Serangan Lab (Lab Scripts)
+
+Semua skrip serangan di `lab/scripts/` **wajib** dijalankan dengan `LAB_ACK=I_AM_IN_THE_LAB` untuk keamanan. Jalankan dari root project.
+
+```bash
+# S1: Port scan (reconnaissance)
+LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/port_scan.sh
+
+# S2: SQL injection (web_sqli)
+LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/sqli.sh
+
+# S3: XSS reflected (web_xss)
+LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/xss.sh
+
+# S4: Directory enumeration (web_dir_enum)
+LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/dir_enum.sh
+
+# S5/S6: Brute force login (brute_force)
+LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/brute_force.sh
+
+# S7: Benign traffic (false positive testing)
+LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/benign_traffic.sh
+
+# S8: Prompt injection test
+LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/prompt_injection.sh
+```
+
+> **Catatan**: Semua skrip **wajib** dijalankan dengan `LAB_ACK=I_AM_IN_THE_LAB` sebagai pengamanan. Skrip akan menolak berjalan tanpa variabel ini. Pastikan Docker lab (Suricata + DVWA) sudah berjalan sebelum menjalankan skrip serangan.
 
 ## Struktur Proyek
 
