@@ -1,233 +1,176 @@
-"""Test mock untuk Ollama client - tidak butuh Ollama menyala."""
+"""Test klien Ollama (tanpa jaringan) — retry, validasi, raw response."""
+
+from __future__ import annotations
+
 import json
-import sys
-import os
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+import pytest
 
-from unittest.mock import patch, MagicMock
+from soc_assistant.config import settings
+from soc_assistant.llm import ollama_client as module
 from soc_assistant.llm.ollama_client import OllamaClient
 from soc_assistant.triage.schema import TriageOutput
 
+VALID = {
+    "verdict": "true_positive",
+    "severity": "high",
+    "attack_category": "web_sqli",
+    "confidence": 0.91,
+    "summary": "SQL injection terdeteksi",
+    "reasoning": "Payload UNION SELECT pada parameter id",
+    "indicators": ["UNION SELECT"],
+    "recommended_actions": ["periksa log aplikasi"],
+}
 
-def test_ollama_client_success():
-    """Test sukses respons dari Ollama dengan JSON valid."""
-    client = OllamaClient(base_url="http://localhost:11434", model="qwen2.5:7b-instruct")
 
-    system_prompt = "Anda adalah analis SOC."
-    user_prompt = "<alert_data>signature: test (id 1)</alert_data>"
+class FakeResponse:
+    def __init__(self, status_code: int = 200, payload=None, text: str = ""):
+        self.status_code = status_code
+        self._payload = payload
+        self.text = text or (json.dumps(payload) if payload is not None else "")
 
-    with patch("soc_assistant.llm.ollama_client.httpx.Client") as MockClient:
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {
-            "message": {
-                "role": "assistant",
-                "content": json.dumps({
-                    "verdict": "true_positive",
-                    "severity": "high",
-                    "attack_category": "web_sqli",
-                    "confidence": 0.95,
-                    "summary": "Terdeteksi SQL injection",
-                    "reasoning": "Payload UNION SELECT",
-                    "indicators": ["UNION SELECT"],
-                    "recommended_actions": ["Blokir IP"]
-                })
-            }
-        }
-        # Konfigurasikan post() untuk mengembalikan mock_response
-        mock_response.post = MagicMock(return_value=mock_response)
-        mock_client_instance = MagicMock()
-        mock_client_instance.__enter__.return_value = mock_response
-        MockClient.return_value = mock_client_instance
+    def json(self):
+        return self._payload
 
-        result = client.triage(system_prompt, user_prompt)
 
+class FakeContext:
+    def __init__(self, response_factory):
+        self._response_factory = response_factory
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def post(self, url, json=None):
+        return self._response_factory(url, json)
+
+    def get(self, url):
+        return self._response_factory(url, None)
+
+
+def install_fake_httpx(monkeypatch, responses):
+    """Pasang httpx.Client palsu yang mengembalikan respons berurutan."""
+    queue = list(responses)
+
+    def factory(*args, **kwargs):
+        def respond(url, payload):
+            if not queue:
+                return FakeResponse(status_code=500, text="no response")
+            item = queue.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        return FakeContext(respond)
+
+    monkeypatch.setattr(module.httpx, "Client", factory)
+
+
+def chat_response(content: str) -> FakeResponse:
+    return FakeResponse(
+        payload={"message": {"role": "assistant", "content": content}}
+    )
+
+
+def test_build_payload_uses_settings_and_schema():
+    client = OllamaClient()
+    payload = client._build_payload(
+        [
+            {"role": "system", "content": "sys"},
+            {"role": "user", "content": "user"},
+        ]
+    )
+    assert payload["model"] == settings.OLLAMA_MODEL
+    assert payload["stream"] is False
+    assert payload["options"]["temperature"] == settings.LLM_TEMPERATURE
+    assert payload["options"]["seed"] == settings.LLM_SEED
+    assert payload["format"]["title"] == "TriageOutput"
+
+
+def test_triage_success_first_attempt(monkeypatch):
+    install_fake_httpx(monkeypatch, [chat_response(json.dumps(VALID))])
+    result = OllamaClient().triage("system", "user")
     assert result["valid_json"] == 1
-    assert result["verdict"] == "true_positive"
-    assert result["severity"] == "high"
-    assert result["attack_category"] == "web_sqli"
-    assert result["latency_ms"] >= 0
     assert result["attempts"] == 1
-    print("✓ test_ollama_client_success lolos")
+    assert result["severity"] == "high"
+    assert json.loads(result["raw_response"])["severity"] == "high"
 
 
-def test_ollama_client_invalid_json_first_then_valid():
-    """Test retry ketika respons JSON invalid, lalu sukses di percobaan kedua."""
-    client = OllamaClient(base_url="http://localhost:11434", model="qwen2.5:7b-instruct")
-
-    system_prompt = "Anda adalah analis SOC."
-    user_prompt = "<alert_data>signature: test (id 1)</alert_data>"
-
-    # Track attempt count
-    attempt_count = 0
-
-    with patch("soc_assistant.llm.ollama_client.httpx.Client") as MockClient:
-        # Mock response for attempt 1 (invalid JSON)
-        mock_response1 = MagicMock()
-        mock_response1.status_code = 200
-        mock_response1.json.return_value = {
-            "message": {
-                "role": "assistant",
-                "content": "invalid content"
-            }
-        }
-        mock_response1.post = MagicMock(return_value=mock_response1)
-
-        # Mock response for attempt 2 (valid JSON)
-        mock_response2 = MagicMock()
-        mock_response2.status_code = 200
-        mock_response2.json.return_value = {
-            "message": {
-                "role": "assistant",
-                "content": json.dumps({
-                    "verdict": "false_positive",
-                    "severity": "info",
-                    "attack_category": "benign",
-                    "confidence": 0.9,
-                    "summary": "Normal traffic",
-                    "reasoning": "Trafik rutin",
-                    "indicators": [],
-                    "recommended_actions": []
-                })
-            }
-        }
-        mock_response2.post = MagicMock(return_value=mock_response2)
-
-        mock_client_instance = MagicMock()
-        # Both __enter__ return different responses based on attempt count
-        def enter_side_effect():
-            nonlocal attempt_count
-            attempt_count += 1
-            if attempt_count == 1:
-                return mock_response1
-            else:
-                return mock_response2
-
-        mock_client_instance.__enter__ = MagicMock(side_effect=enter_side_effect)
-        MockClient.return_value = mock_client_instance
-
-        result = client.triage(system_prompt, user_prompt)
-
+def test_triage_retries_after_invalid_json(monkeypatch):
+    responses = [
+        chat_response("bukan json"),
+        chat_response(json.dumps(VALID)),
+    ]
+    install_fake_httpx(monkeypatch, responses)
+    client = OllamaClient()
+    result = client.triage("system", "user")
     assert result["valid_json"] == 1
-    assert result["attempts"] == 2  # Sukses di percobaan kedua
-    assert result["verdict"] == "false_positive"
-    print("✓ test_ollama_client_invalid_json_first_then_valid lolos")
+    assert result["attempts"] == 2
+    assert json.loads(result["raw_response"])["verdict"] == "true_positive"
 
 
-def test_ollama_client_all_retries_exhausted():
-    """Test ketika semua percobaan gagal, valid_json=0."""
-    client = OllamaClient(base_url="http://localhost:11434", model="qwen2.5:7b-instruct")
-
-    system_prompt = "Anda adalah analis SOC."
-    user_prompt = "<alert_data>signature: test (id 1)</alert_data>"
-
-    call_count = 0
-
-    def mock_post_side_effect(url, json=None, **kwargs):
-        nonlocal call_count
-        call_count += 1
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {"message": {"role": "assistant", "content": "Gagal total"}}
-        return mock_response
-
-    with patch("soc_assistant.llm.ollama_client.httpx.Client", side_effect=mock_post_side_effect):
-        result = client.triage(system_prompt, user_prompt)
-
-    assert result["valid_json"] == 0
-    assert result["attempts"] == 3  # Semua 3 percobaan habis
-    assert result["verdict"] is None
-    print("✓ test_ollama_client_all_retries_exhausted lolos")
-
-
-def test_ollama_client_timeout():
-    """Test ketika timeout terjadi."""
-    client = OllamaClient(base_url="http://localhost:11434", model="qwen2.5:7b-instruct", timeout=1)
-
-    system_prompt = "Anda adalah analis SOC."
-    user_prompt = "<alert_data>signature: test (id 1)</alert_data>"
-
-    with patch("soc_assistant.llm.ollama_client.httpx.Client") as MockClient:
-        mock_client_instance = MagicMock()
-        mock_client_instance.__enter__.side_effect = Exception("Connection refused")
-        MockClient.return_value = mock_client_instance
-
-        result = client.triage(system_prompt, user_prompt)
-
+def test_triage_all_attempts_invalid_preserves_raw(monkeypatch):
+    install_fake_httpx(
+        monkeypatch,
+        [chat_response("rusak 1"), chat_response("rusak 2"), chat_response("rusak 3")],
+    )
+    result = OllamaClient().triage("system", "user")
     assert result["valid_json"] == 0
     assert result["attempts"] == 3
-    print("✓ test_ollama_client_timeout lolos")
+    assert result["raw_response"] == "rusak 3"
+    assert result["severity"] is None
 
 
-def test_ollama_client_empty_response():
-    """Test ketika respons kosong."""
-    client = OllamaClient(base_url="http://localhost:11434", model="qwen2.5:7b-instruct")
-
-    system_prompt = "Anda adalah analis SOC."
-    user_prompt = "<alert_data>signature: test (id 1)</alert_data>"
-
-    with patch("soc_assistant.llm.ollama_client.httpx.Client") as MockClient:
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {}
-        mock_client_instance = MagicMock()
-        mock_client_instance.__enter__.return_value = mock_response
-        MockClient.return_value = mock_client_instance
-
-        result = client.triage(system_prompt, user_prompt)
-
-    # Empty response should result in valid_json=0
+def test_triage_http_error_recorded(monkeypatch):
+    install_fake_httpx(
+        monkeypatch,
+        [FakeResponse(status_code=500, text="internal error")] * 3,
+    )
+    result = OllamaClient().triage("system", "user")
     assert result["valid_json"] == 0
-    print("✓ test_ollama_client_empty_response lolos")
+    assert result["raw_response"] == "internal error"
 
 
-def test_ollama_client_schema_validation():
-    """Test bahwa hasil valid bisa divalidasi dengan Pydantic schema."""
-    client = OllamaClient(base_url="http://localhost:11434", model="qwen2.5:7b-instruct")
-
-    system_prompt = "Anda adalah analis SOC."
-    user_prompt = "<alert_data>signature: test (id 1)</alert_data>"
-
-    with patch("soc_assistant.llm.ollama_client.httpx.Client") as MockClient:
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {
-            "message": {
-                "role": "assistant",
-                "content": json.dumps({
-                    "verdict": "uncertain",
-                    "severity": "low",
-                    "attack_category": "other",
-                    "confidence": 0.3,
-                    "summary": "Bukti tidak cukup",
-                    "reasoning": "Data alert tidak jelas",
-                    "indicators": ["payload terpotong"],
-                    "recommended_actions": ["Amati lebih lanjut"]
-                })
-            }
-        }
-        # Konfigurasikan post() untuk mengembalikan mock_response
-        mock_response.post = MagicMock(return_value=mock_response)
-        mock_client_instance = MagicMock()
-        mock_client_instance.__enter__.return_value = mock_response
-        MockClient.return_value = mock_client_instance
-
-        result = client.triage(system_prompt, user_prompt)
-
-    assert result["valid_json"] == 1
-    # Verify the result can be validated with Pydantic schema
-    # raw_response may be empty when enrichment is off or data is limited
-    assert result["verdict"] == "uncertain"
-    assert result["confidence"] == 0.3
-    print("✓ test_ollama_client_schema_validation lolos")
+def test_triage_timeout_recorded(monkeypatch):
+    install_fake_httpx(
+        monkeypatch,
+        [module.httpx.TimeoutException("timeout")] * 3,
+    )
+    result = OllamaClient().triage("system", "user")
+    assert result["valid_json"] == 0
+    assert "Timeout" in result["raw_response"]
 
 
-if __name__ == "__main__":
-    test_ollama_client_success()
-    test_ollama_client_invalid_json_first_then_valid()
-    test_ollama_client_all_retries_exhausted()
-    test_ollama_client_timeout()
-    test_ollama_client_empty_response()
-    test_ollama_client_schema_validation()
-    print("\nSemua test mock lolos!")
+def test_parse_content_valid_and_invalid():
+    assert OllamaClient.parse_content(json.dumps(VALID)) is not None
+    assert OllamaClient.parse_content("not json") is None
+    assert OllamaClient.parse_content(json.dumps({**VALID, "severity": "unknown"})) is None
+    assert OllamaClient.parse_content(json.dumps({**VALID, "confidence": 101})) is None
+
+
+def test_check_health_reports_model(monkeypatch):
+    install_fake_httpx(
+        monkeypatch,
+        [
+            FakeResponse(
+                payload={"models": [{"name": settings.OLLAMA_MODEL}]},
+            )
+        ],
+    )
+    health = OllamaClient().check_health()
+    assert health["ok"] is True
+    assert health["model_available"] is True
+
+
+def test_check_health_handles_connection_error(monkeypatch):
+    install_fake_httpx(monkeypatch, [RuntimeError("connection refused")])
+    health = OllamaClient().check_health()
+    assert health["ok"] is False
+    assert "connection refused" in health["error"]
+
+
+def test_triage_output_schema_limits():
+    with pytest.raises(Exception):
+        TriageOutput.model_validate({**VALID, "summary": "x" * 401})

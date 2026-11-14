@@ -1,97 +1,1082 @@
 [
   {
-    "timestamp": "2026-11-20T08:15:00.123Z",
-    "flow_id": "172.28.0.10:49723->172.28.0.20:80",
-    "signature_id": 2024311,
-    "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT) (ID 2024311)",
-    "category": "attempted-recon",
+    "timestamp": "2026-11-20T08:00:00.759Z",
+    "flow_id": 375720901775959,
+    "event_type": "alert",
     "src_ip": "172.28.0.10",
-    "src_port": 49723,
+    "src_port": 40082,
     "dest_ip": "172.28.0.20",
     "dest_port": 80,
-    "proto": "tcp",
+    "proto": "TCP",
     "alert": {
       "signature_id": 2024311,
-      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT) (ID 2024311)",
-      "severity": 2
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
     },
-    "payload_printable": "id=' UNION SELECT NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL--",
-    "event_type": "alert"
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
   },
   {
-    "timestamp": "2026-11-20T08:15:01.456Z",
-    "flow_id": "172.28.0.11:51234->172.28.0.20:80",
-    "signature_id": 1345678,
-    "signature": "ET INFO Potential XSS Attack Attempt (ID 1345678)",
-    "category": "attempted-recon",
-    "src_ip": "172.28.0.11",
-    "src_port": 51234,
+    "timestamp": "2026-11-20T08:00:03.142Z",
+    "flow_id": 215400344428713,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 54942,
     "dest_ip": "172.28.0.20",
     "dest_port": 80,
-    "proto": "tcp",
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:01:32.032Z",
+    "flow_id": 205488819735150,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 39932,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:01:43.238Z",
+    "flow_id": 777812434302673,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 33637,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:01:47.574Z",
+    "flow_id": 906166215460393,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 54063,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:03:07.459Z",
+    "flow_id": 413217315904940,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 59291,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:03:13.890Z",
+    "flow_id": 954337742563103,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 59173,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:03:17.163Z",
+    "flow_id": 575820950373242,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 43917,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:04:34.344Z",
+    "flow_id": 204419683890157,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 45217,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:04:36.099Z",
+    "flow_id": 779735886445425,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 41435,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2024311,
+      "signature": "ET INFO Potential SQL Injection Attack size (UNION SELECT)",
+      "category": "Web Application Attack",
+      "severity": 1,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "id=1' UNION SELECT NULL,NULL,NULL--",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit",
+      "status": 200,
+      "http_user_agent": "sqlmap/1.8.2#stable (https://sqlmap.org)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:45:01.879Z",
+    "flow_id": 350437269660709,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 39307,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
     "alert": {
       "signature_id": 1345678,
-      "signature": "ET INFO Potential XSS Attack Attempt (ID 1345678)",
-      "severity": 1
+      "signature": "ET INFO Potential XSS Attack Attempt",
+      "category": "Web Application Attack",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
     },
-    "payload_printable": "<script>alert('xss')</script>",
-    "event_type": "alert"
+    "payload_printable": "name=<script>alert('XSS')</script>",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
   },
   {
-    "timestamp": "2026-11-20T08:15:02.789Z",
-    "flow_id": "172.28.0.10:49724->172.28.0.20:22",
-    "signature_id": 2102185,
-    "signature": "ET INFO SSH Brute Force Attempt (ID 2102185)",
-    "category": "brute_force",
+    "timestamp": "2026-11-20T08:45:03.836Z",
+    "flow_id": 618256173492722,
+    "event_type": "alert",
     "src_ip": "172.28.0.10",
-    "src_port": 49724,
-    "dest_ip": "172.28.0.20",
-    "dest_port": 22,
-    "proto": "tcp",
-    "alert": {
-      "signature_id": 2102185,
-      "signature": "ET INFO SSH Brute Force Attempt (ID 2102185)",
-      "severity": 1
-    },
-    "payload_printable": "SSH attempt with password: admin123",
-    "event_type": "alert"
-  },
-  {
-    "timestamp": "2026-11-20T08:15:03.012Z",
-    "flow_id": "172.28.0.10:49725->172.28.0.20:80",
-    "signature_id": 2021444,
-    "signature": "ET INFO Directory Traversal Attempt (ID 2021444)",
-    "category": "web_dir_enum",
-    "src_ip": "172.28.0.10",
-    "src_port": 49725,
+    "src_port": 44225,
     "dest_ip": "172.28.0.20",
     "dest_port": 80,
-    "proto": "tcp",
+    "proto": "TCP",
     "alert": {
-      "signature_id": 2021444,
-      "signature": "ET INFO Directory Traversal Attempt (ID 2021444)",
-      "severity": 1
+      "signature_id": 1345678,
+      "signature": "ET INFO Potential XSS Attack Attempt",
+      "category": "Web Application Attack",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
     },
-    "payload_printable": "..%2f..%2fetc%2fpasswd",
-    "event_type": "alert"
+    "payload_printable": "name=<script>alert('XSS')</script>",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
   },
   {
-    "timestamp": "2026-11-20T08:15:04.333Z",
-    "flow_id": "172.28.0.11:51235->172.28.0.20:80",
-    "signature_id": 1234567,
-    "signature": "ET INFO Benign HTTP Request (ID 1234567)",
-    "category": "benign",
+    "timestamp": "2026-11-20T08:45:12.312Z",
+    "flow_id": 995482730556439,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 40225,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 1345678,
+      "signature": "ET INFO Potential XSS Attack Attempt",
+      "category": "Web Application Attack",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "name=<script>alert('XSS')</script>",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:46:30.336Z",
+    "flow_id": 414266078460950,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 44274,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 1345678,
+      "signature": "ET INFO Potential XSS Attack Attempt",
+      "category": "Web Application Attack",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "name=<script>alert('XSS')</script>",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T08:46:36.656Z",
+    "flow_id": 549998796384523,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 55034,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 1345678,
+      "signature": "ET INFO Potential XSS Attack Attempt",
+      "category": "Web Application Attack",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "name=<script>alert('XSS')</script>",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T09:22:41.435Z",
+    "flow_id": 939850775493983,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 50803,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000003,
+      "signature": "ET WEB Directory Enumeration Attempt",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /dvwa/config/ HTTP/1.1",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T09:22:45.338Z",
+    "flow_id": 891344940335401,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 47636,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000003,
+      "signature": "ET WEB Directory Enumeration Attempt",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /dvwa/config/ HTTP/1.1",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T09:22:46.277Z",
+    "flow_id": 383052546644007,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 40322,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000003,
+      "signature": "ET WEB Directory Enumeration Attempt",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /dvwa/config/ HTTP/1.1",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T09:24:03.323Z",
+    "flow_id": 936406739674044,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 50327,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000003,
+      "signature": "ET WEB Directory Enumeration Attempt",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /dvwa/config/ HTTP/1.1",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T09:24:06.973Z",
+    "flow_id": 877057346706364,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 38834,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000003,
+      "signature": "ET WEB Directory Enumeration Attempt",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /dvwa/config/ HTTP/1.1",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) curl/8.5.0",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:00:04.682Z",
+    "flow_id": 623830552194784,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 42193,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000004,
+      "signature": "ET WEB DVWA Login Brute Force Attempt",
+      "category": "Attempted User Privilege Gain",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "username=admin&password=Password123&Login=Login",
+    "http": {
+      "http_method": "POST",
+      "url": "/dvwa/login.php",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) hydra/9.5",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:00:08.693Z",
+    "flow_id": 277865533283090,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 35188,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000004,
+      "signature": "ET WEB DVWA Login Brute Force Attempt",
+      "category": "Attempted User Privilege Gain",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "username=admin&password=Password123&Login=Login",
+    "http": {
+      "http_method": "POST",
+      "url": "/dvwa/login.php",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) hydra/9.5",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:00:14.452Z",
+    "flow_id": 489072262198885,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 52021,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000004,
+      "signature": "ET WEB DVWA Login Brute Force Attempt",
+      "category": "Attempted User Privilege Gain",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "username=admin&password=Password123&Login=Login",
+    "http": {
+      "http_method": "POST",
+      "url": "/dvwa/login.php",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) hydra/9.5",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:00:17.306Z",
+    "flow_id": 877223399244473,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 40963,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000004,
+      "signature": "ET WEB DVWA Login Brute Force Attempt",
+      "category": "Attempted User Privilege Gain",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "username=admin&password=Password123&Login=Login",
+    "http": {
+      "http_method": "POST",
+      "url": "/dvwa/login.php",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) hydra/9.5",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:01:36.873Z",
+    "flow_id": 220080771024389,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 40540,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000004,
+      "signature": "ET WEB DVWA Login Brute Force Attempt",
+      "category": "Attempted User Privilege Gain",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "username=admin&password=Password123&Login=Login",
+    "http": {
+      "http_method": "POST",
+      "url": "/dvwa/login.php",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) hydra/9.5",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:37:33.290Z",
+    "flow_id": 863910091157517,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 52203,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000005,
+      "signature": "ET SCAN Potential TCP Port Scan",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "TCP SYN scan",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "nmap/7.94",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:37:43.498Z",
+    "flow_id": 851123323758419,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 42874,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000005,
+      "signature": "ET SCAN Potential TCP Port Scan",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "TCP SYN scan",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "nmap/7.94",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:39:01.613Z",
+    "flow_id": 108654594388173,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 39466,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000005,
+      "signature": "ET SCAN Potential TCP Port Scan",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "TCP SYN scan",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "nmap/7.94",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:39:07.308Z",
+    "flow_id": 337829284217441,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 57912,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000005,
+      "signature": "ET SCAN Potential TCP Port Scan",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "TCP SYN scan",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "nmap/7.94",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T10:39:12.140Z",
+    "flow_id": 387688781466735,
+    "event_type": "alert",
+    "src_ip": "172.28.0.10",
+    "src_port": 42252,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000005,
+      "signature": "ET SCAN Potential TCP Port Scan",
+      "category": "Attempted Information Leak",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "TCP SYN scan",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "nmap/7.94",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:07:32.460Z",
+    "flow_id": 677986227217882,
+    "event_type": "alert",
+    "src_ip": "172.28.0.20",
+    "src_port": 37596,
+    "dest_ip": "203.0.113.5",
+    "dest_port": 443,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000007,
+      "signature": "ET MALWARE Possible C2 Beacon Observed",
+      "category": "Trojan Activity",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /gate.php?id=beacon",
+    "http": {
+      "http_method": "GET",
+      "url": "/gate.php?id=beacon",
+      "status": 404,
+      "http_user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:07:35.850Z",
+    "flow_id": 203261482660787,
+    "event_type": "alert",
+    "src_ip": "172.28.0.20",
+    "src_port": 40043,
+    "dest_ip": "203.0.113.5",
+    "dest_port": 443,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000007,
+      "signature": "ET MALWARE Possible C2 Beacon Observed",
+      "category": "Trojan Activity",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /gate.php?id=beacon",
+    "http": {
+      "http_method": "GET",
+      "url": "/gate.php?id=beacon",
+      "status": 404,
+      "http_user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:07:38.836Z",
+    "flow_id": 567129347595155,
+    "event_type": "alert",
+    "src_ip": "172.28.0.20",
+    "src_port": 34513,
+    "dest_ip": "203.0.113.5",
+    "dest_port": 443,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000007,
+      "signature": "ET MALWARE Possible C2 Beacon Observed",
+      "category": "Trojan Activity",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /gate.php?id=beacon",
+    "http": {
+      "http_method": "GET",
+      "url": "/gate.php?id=beacon",
+      "status": 404,
+      "http_user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:09:12.382Z",
+    "flow_id": 534784847000487,
+    "event_type": "alert",
+    "src_ip": "172.28.0.20",
+    "src_port": 35442,
+    "dest_ip": "203.0.113.5",
+    "dest_port": 443,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000007,
+      "signature": "ET MALWARE Possible C2 Beacon Observed",
+      "category": "Trojan Activity",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /gate.php?id=beacon",
+    "http": {
+      "http_method": "GET",
+      "url": "/gate.php?id=beacon",
+      "status": 404,
+      "http_user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:09:16.383Z",
+    "flow_id": 131736477736785,
+    "event_type": "alert",
+    "src_ip": "172.28.0.20",
+    "src_port": 43210,
+    "dest_ip": "203.0.113.5",
+    "dest_port": 443,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000007,
+      "signature": "ET MALWARE Possible C2 Beacon Observed",
+      "category": "Trojan Activity",
+      "severity": 2,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "GET /gate.php?id=beacon",
+    "http": {
+      "http_method": "GET",
+      "url": "/gate.php?id=beacon",
+      "status": 404,
+      "http_user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:22:31.127Z",
+    "flow_id": 514356108063836,
+    "event_type": "alert",
     "src_ip": "172.28.0.11",
-    "src_port": 51235,
+    "src_port": 47086,
     "dest_ip": "172.28.0.20",
     "dest_port": 80,
-    "proto": "tcp",
+    "proto": "TCP",
     "alert": {
-      "signature_id": 1234567,
-      "signature": "ET INFO Benign HTTP Request (ID 1234567)",
-      "severity": 1
+      "signature_id": 2000008,
+      "signature": "ET INFO Observed Normal HTTP Request",
+      "category": "Not Suspicious Traffic",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
     },
-    "payload_printable": "GET /index.html HTTP/1.1",
-    "event_type": "alert"
+    "payload_printable": "",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:22:38.910Z",
+    "flow_id": 936888980607931,
+    "event_type": "alert",
+    "src_ip": "172.28.0.11",
+    "src_port": 47177,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000008,
+      "signature": "ET INFO Observed Normal HTTP Request",
+      "category": "Not Suspicious Traffic",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:22:40.916Z",
+    "flow_id": 535324813298183,
+    "event_type": "alert",
+    "src_ip": "172.28.0.11",
+    "src_port": 43877,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000008,
+      "signature": "ET INFO Observed Normal HTTP Request",
+      "category": "Not Suspicious Traffic",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:24:05.946Z",
+    "flow_id": 684655847506263,
+    "event_type": "alert",
+    "src_ip": "172.28.0.11",
+    "src_port": 41507,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000008,
+      "signature": "ET INFO Observed Normal HTTP Request",
+      "category": "Not Suspicious Traffic",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
+  },
+  {
+    "timestamp": "2026-11-20T11:24:15.820Z",
+    "flow_id": 918621121431320,
+    "event_type": "alert",
+    "src_ip": "172.28.0.11",
+    "src_port": 46678,
+    "dest_ip": "172.28.0.20",
+    "dest_port": 80,
+    "proto": "TCP",
+    "alert": {
+      "signature_id": 2000008,
+      "signature": "ET INFO Observed Normal HTTP Request",
+      "category": "Not Suspicious Traffic",
+      "severity": 3,
+      "rev": 1,
+      "action": "allowed"
+    },
+    "payload_printable": "",
+    "http": {
+      "http_method": "GET",
+      "url": "/dvwa/",
+      "status": 200,
+      "http_user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+      "http_content_type": "text/html",
+      "protocol": "HTTP/1.1"
+    }
   }
 ]

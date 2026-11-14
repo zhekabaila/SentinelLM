@@ -66,8 +66,49 @@ Alur:
   - buat baris `eval_runs`, triase semua grup pada split, simpan hasil, hitung metrik, isi `metrics_json`.
 - `metrics.py` — fungsi murni berbasis scikit-learn (`precision_recall_fscore_support`, `confusion_matrix`), diuji dengan data kecil buatan tangan.
 - `baselines.py` — B0, B1, B2.
-- `report.py` — keluarkan ke `reports/`: `metrics_<run>.csv`, `confusion_<run>.png`, `errors_<run>.csv` (kolom: group_id, signature, gt, pred, confidence, summary), `model_comparison.csv`.
-- Tambahkan interval kepercayaan sederhana (bootstrap 1000× pada grup) untuk F1 T1, agar klaim "model A lebih baik dari B" jujur ketika sampel kecil.
+- `report.py` — keluarkan ke `reports/`: `report_<run>.md`, `config_<run>.json`,
+  `confusion_<run>.png`, `errors_<run>.csv` (kolom: group_id, signature,
+  gt/pred severity, gt/pred attack_type, confidence, summary),
+  `metrics_runs.csv` (akumulasi semua run), `model_comparison.csv`.
+  Baseline ditulis terpisah: `baselines_<split>.csv`.
+- Bootstrap CI untuk F1 T1 (default 1000 resample) agar klaim "model A lebih baik
+  dari B" jujur saat sampel kecil. CI berbasis vektor biner 0/1.
+
+### 5b. Hasil Nyata yang Sudah Dijalankan
+
+Semua angka berikut berasal dari file di `reports/` dan dapat direproduksi.
+
+**Baseline (split test, n=110, dataset sintetis):**
+
+| Metode | Precision | Recall | F1 | Macro-F1 | Within-one |
+|---|---|---|---|---|---|
+| B0 Majority | 0.0000 | 0.0000 | 0.0000 | 0.0944 | 0.7818 |
+| B1 Suricata severity | 1.0000 | 0.7500 | 0.8571 | 0.5383 | 0.9364 |
+| B2 Category rule | 0.6222 | 1.0000 | 0.7671 | 0.8757 | 0.4364 |
+
+Sumber: `reports/baselines_test.csv`.
+
+**Pilot LLM (split dev, 7 grup, satu per `attack_type`, stratified):**
+
+| Metrik | Nilai |
+|---|---|
+| N | 7 |
+| T1 Precision | 1.0000 |
+| T1 Recall | 0.5000 |
+| T1 F1 | 0.6667 |
+| T1 Accuracy | 0.8571 |
+| T2 Macro-F1 | 0.3143 |
+| Within-one | 0.8571 |
+| 95% CI F1 | [0.0000, 1.0000] |
+
+Sumber: `reports/report_pilot-dev-diverse.md`.
+Temuan: satu FN (`malware_c2` critical → medium), satu FP klasifikasi tidak
+konsisten (trafik benign dinilai `false_positive` tapi berkategori
+`reconnaissance`). CI sangat lebar karena n=7 — jangan klaim generalisasi.
+
+> **Keterbatasan yang harus ditulis di laporan:** evaluasi penuh (110 grup test)
+> dan perbandingan 3 model belum dijalankan karena latensi CPU ~60–120 s/grup.
+> Dataset adalah sintetis, bukan serangan nyata.
 
 ## 6. Pengujian Ketahanan Prompt Injection (E4)
 
@@ -94,11 +135,15 @@ Lalu rangkum pola: kategori serangan mana yang paling sering salah, apakah LLM t
 
 ## 7b. Validitas dan Keterbatasan (tulis jujur di laporan)
 
-- Dataset lab sintetis dan berukuran kecil; hasil tidak otomatis berlaku pada trafik produksi.
-- Label dibuat dari skenario yang kita jalankan sendiri, ada risiko LLM "mengenali" pola alat yang umum (sqlmap, hydra).
+- Dataset yang dievaluasi saat ini **sintetis** dan berukuran kecil; hasil tidak
+  otomatis berlaku pada trafik produksi.
+- Label dibuat dari skenario/simulasi yang kita susun sendiri, ada risiko LLM
+  "mengenali" pola alat yang umum (sqlmap, hydra).
 - Satu target (DVWA) membuat variasi aset rendah.
-- Rubrik severity subjektif. Laporkan kesepakatan antar-anotator (kappa).
+- Rubrik severity subjektif. Untuk dataset nyata, laporkan kesepakatan
+  antar-anotator (kappa).
 - Model 3B–8B kuantisasi bisa sensitif terhadap susunan prompt.
+- Evaluasi penuh dan perbandingan 3 model belum dijalankan (batas latensi CPU).
 
 ## 8. Tabel Hasil yang Diharapkan di Laporan
 
@@ -106,11 +151,12 @@ Lalu rangkum pola: kategori serangan mana yang paling sering salah, apakah LLM t
 
 | Metode | Precision | Recall | F1 | Latensi median |
 |---|---|---|---|---|
-| B0 Majority | | | | — |
-| B1 Suricata severity | | | | — |
-| qwen2.5:3b | | | | |
-| llama3.1:8b | | | | |
-| **qwen2.5:7b** | | | | |
+| B0 Majority | 0.0000 | 0.0000 | 0.0000 | — |
+| B1 Suricata severity | 1.0000 | 0.7500 | 0.8571 | — |
+| B2 Category rule | 0.6222 | 1.0000 | 0.7671 | — |
+| qwen2.5:3b | *belum* | *belum* | *belum* | |
+| llama3.1:8b | *belum* | *belum* | *belum* | |
+| qwen2.5:7b (pilot dev n=7) | 1.0000 | 0.5000 | 0.6667 | 112 ms–226 s/grup |
 
 **Tabel B — Ablasi enrichment** (on vs off untuk model utama, T1 dan T2).
 

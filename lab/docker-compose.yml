@@ -1,73 +1,87 @@
-version: '3.8'
+version: "3.9"
+
+# Lab lokal SOC Assistant.
+# Etika: seluruh trafik hanya di dalam network `soclab` (internal, tanpa
+# akses internet). Skrip serangan menolak target di luar 172.28.0.0/24 dan
+# membutuhkan LAB_ACK=I_AM_IN_THE_LAB.
+#
+# Jalankan:
+#   docker compose -f lab/docker-compose.yml up -d --build
+#   docker compose -f lab/docker-compose.yml exec -e LAB_ACK=I_AM_IN_THE_LAB \
+#     attacker /lab/scripts/port_scan.sh
+#
+# Log serangan ditulis ke ./data/raw/attack_log.jsonl dan alert Suricata ke
+# ./data/raw/eve.json pada host.
 
 networks:
   soclab:
     driver: bridge
+    internal: true
     ipam:
       config:
         - subnet: 172.28.0.0/24
 
 services:
-
-  # DVWA target web application
+  # Target aplikasi web rentan (hanya untuk latihan).
   dvwa:
     image: vulnerables/web-dvwa:latest
-    container_name: dvwa
+    container_name: soclab-dvwa
     networks:
       soclab:
         ipv4_address: 172.28.0.20
-    restart: unless-stopped
-    # Expose HTTP port for Suricata to see and for host access
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
+    restart: unless-stopped
 
-  # Suricata IDS - shares network namespace with DVWA
-  # This means suricata sees all traffic that dvwa sees on eth0
+  # Suricata berbagi network namespace dengan DVWA sehingga melihat seluruh
+  # trafik yang masuk ke DVWA pada interface eth0.
   suricata:
     image: jasonish/suricata:latest
-    container_name: suricata
-    networks:
-      soclab:
-        ipv4_address: 172.28.0.10
-    restart: unless-stopped
-    # Share network namespace with DVWA so Suricata sees all DVWA traffic
-    # Using service mode: Suricata monitors the same network as DVWA
-    # NOTE: In production, use network_mode: "service:dvwa" but Docker Compose v3
-    # doesn't support network_mode: service: directly. Alternative approach:
-    # Run Suricata with --interface=eth0 and ensure it's on the same network
-    # as DVWA. The suricata.yaml should have HOME_NET=172.28.0.0/24.
-    # For simplicity, we use the same network and rely on Suricata promiscuous mode.
+    container_name: soclab-suricata
+    network_mode: "service:dvwa"
     depends_on:
       - dvwa
+    entrypoint: ["suricata"]
+    command:
+      - "-c"
+      - "/etc/suricata/suricata.yaml"
+      - "-i"
+      - "eth0"
+      - "-v"
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_NICE
     volumes:
       - ./suricata:/etc/suricata:ro
-      - ./data/raw:/data:rw
-    # Run in privileged mode for network monitoring
-    privileged: true
+      - ../data/raw:/data:rw
+    restart: unless-stopped
 
-  # Attacker container - runs various attack scenarios
+  # Kontainer penyerang: hanya alat standar (nmap, sqlmap, hydra, curl).
   attacker:
-    image: kalilinux/kali-rolling:latest
-    container_name: attacker
+    build:
+      context: ./attacker
+    container_name: soclab-attacker
     networks:
       soclab:
         ipv4_address: 172.28.0.10
-    restart: unless-stopped
-    # Security: only run in lab, check subnet
-    # Command is set via safety.sh entrypoint
+    volumes:
+      - ./scripts:/lab/scripts:ro
+      - ./wordlists:/lab/wordlists:ro
+      - ../data/raw:/data:rw
     command: ["sleep", "infinity"]
-    # Required env var to allow running: LAB_ACK=I_AM_IN_THE_LAB
-    environment:
-      - LAB_ACK=I_AM_IN_THE_LAB
+    restart: unless-stopped
 
-  # Benign traffic container - normal web usage
+  # Kontainer trafik benign (klien normal) untuk mengukur false positive.
   benign:
-    image: python:3.11-slim
-    container_name: benign
+    build:
+      context: ./benign
+    container_name: soclab-benign
     networks:
       soclab:
         ipv4_address: 172.28.0.11
-    restart: unless-stopped
+    volumes:
+      - ./scripts:/lab/scripts:ro
+      - ../data/raw:/data:rw
     command: ["sleep", "infinity"]
-    environment:
-      - LAB_ACK=I_AM_IN_THE_LAB
+    restart: unless-stopped

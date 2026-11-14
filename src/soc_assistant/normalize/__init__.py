@@ -1,90 +1,83 @@
-"""Normalize module - Memetakan field EVE ke skema internal database.
+"""Normalisasi event EVE Suricata ke skema internal `alerts`.
 
-Memetakan field EVE ke skema internal (lihat DATABASE.md tabel `alerts`):
-- timestamp→ts (UTC ISO8601)
-- src_ip, src_port
-- dest_ip→dst_ip, dest_port→dst_port
-- proto
-- alert.signature_id
-- alert.signature
-- alert.category
-- alert.severity→source_severity
-- http.*
-- payload_printable→payload_excerpt (dipotong 500 karakter)
+Satu implementasi kanonik; modul `ingest` mengimpor dari sini.
 """
 
-import json
+from __future__ import annotations
+
 import hashlib
+import json
 from datetime import datetime, timezone
+from typing import Any, Optional
+
+from soc_assistant.config import settings
 
 
-def sha1_deterministik(timestamp, flow_id, signature_id, src, dst):
-    """Menghasilkan event_id deterministik (idempotent).
-
-    Formula: sha1(timestamp + flow_id + signature_id + src + dst)
-    """
+def sha1_deterministik(
+    timestamp: str,
+    flow_id: Any,
+    signature_id: Any,
+    src: str,
+    dst: str,
+) -> str:
+    """Hasilkan event_id deterministik (idempotent)."""
     data = f"{timestamp}{flow_id}{signature_id}{src}{dst}"
     return hashlib.sha1(data.encode("utf-8")).hexdigest()
 
 
-def normalize_alert(raw_event):
-    """Mennormalisasi field EVE ke skema internal database.
+def _as_int(value: Any) -> Optional[int]:
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
-    Mapping field EVE ke skema internal (lihat DATABASE.md tabel `alerts`):
-    - timestamp→ts (UTC ISO8601)
-    - src_ip, src_port
-    - dest_ip→dst_ip, dest_port→dst_port
-    - proto
-    - alert.signature_id
-    - alert.signature
-    - alert.category
-    - alert.severity→source_severity (1=tinggi, 2=sedang, 3=rendah)
-    - http.* fields
-    - payload_printable→payload_excerpt (dipotong 500 karakter)
+
+def normalize_alert(raw_event: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Normalisasi satu event EVE.
+
+    Field signature/category/severity dibaca dari objek `alert` (format EVE
+    asli) dengan fallback ke level atas (format sample lama).
     """
     if not raw_event or raw_event.get("event_type") != "alert":
         return None
 
-    # Timestamp ke ISO8601 UTC
-    ts_raw = raw_event.get("timestamp", "")
+    ts_raw = raw_event.get("timestamp") or ""
     try:
-        dt = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(str(ts_raw).replace("Z", "+00:00"))
         ts = dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
     except (ValueError, AttributeError):
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
-    # IP dan Port
-    src_ip = raw_event.get("src_ip", "")
-    src_port = raw_event.get("src_port")
-    dest_ip = raw_event.get("dest_ip", raw_event.get("dest_ip", ""))
-    dest_port = raw_event.get("dest_port")
-    proto = raw_event.get("proto", "")
+    src_ip = raw_event.get("src_ip") or raw_event.get("srcip") or ""
+    dst_ip = raw_event.get("dest_ip") or raw_event.get("dst_ip") or raw_event.get("destip") or ""
+    src_port = _as_int(raw_event.get("src_port"))
+    dst_port = _as_int(raw_event.get("dest_port") or raw_event.get("dst_port"))
+    proto = raw_event.get("proto") or ""
 
-    # Alert fields
-    signature_id = raw_event.get("signature_id", 0)
-    signature = raw_event.get("signature", "")
-    category = raw_event.get("category", "")
-    # Suricata severity: 1=tinggi, 2=sedang, 3=rendah
-    alert_severity = raw_event.get("alert", {}).get("severity", 0)
-    # Mapping: 1=tinggi, 2=sedang, 3=rendah → info/low/medium/high/critical
-    severity_map = {1: "high", 2: "medium", 3: "low", 0: "info"}
-    source_severity = severity_map.get(alert_severity, "info")
+    alert = raw_event.get("alert") or {}
+    signature_id = _as_int(alert.get("signature_id", raw_event.get("signature_id"))) or 0
+    signature = alert.get("signature") or raw_event.get("signature") or ""
+    category = alert.get("category") or raw_event.get("category") or ""
+    # Simpan integer asli Suricata (1=tinggi, 2=sedang, 3=rendah).
+    source_severity = _as_int(alert.get("severity", raw_event.get("source_severity")))
 
-    # HTTP fields (opsional)
-    http_method = raw_event.get("http", {}).get("method", "")
-    http_url = raw_event.get("http", {}).get("url", "")
-    http_status = raw_event.get("http", {}).get("status", "")
-    user_agent = raw_event.get("http", {}).get("user_agent", "")
+    http = raw_event.get("http") or {}
+    http_method = http.get("http_method") or http.get("method") or ""
+    http_url = http.get("url") or http.get("uri") or ""
+    http_status = _as_int(http.get("status"))
+    user_agent = http.get("http_user_agent") or http.get("user_agent") or ""
 
-    # Payload excerpt, dipotong 500 karakter
-    payload_printable = raw_event.get("payload_printable", "")
-    payload_excerpt = payload_printable[:500] if payload_printable else ""
+    payload_printable = raw_event.get("payload_printable") or ""
+    max_chars = int(settings.PAYLOAD_MAX_CHARS)
+    payload_excerpt = str(payload_printable)[:max_chars]
 
-    # Buat event_id deterministik
-    event_id = sha1_deterministik(
-        ts, raw_event.get("flow_id", ""), signature_id,
-        src_ip, dest_ip
-    )
+    flow_id = raw_event.get("flow_id")
+    if not flow_id:
+        flow_id = f"{src_ip}:{src_port}->{dst_ip}:{dst_port}"
+
+    event_id = sha1_deterministik(ts, flow_id, signature_id, src_ip, dst_ip)
 
     return {
         "event_id": event_id,
@@ -92,8 +85,8 @@ def normalize_alert(raw_event):
         "ts": ts,
         "src_ip": src_ip,
         "src_port": src_port,
-        "dst_ip": dest_ip,
-        "dst_port": dest_port,
+        "dst_ip": dst_ip,
+        "dst_port": dst_port,
         "proto": proto,
         "signature_id": signature_id,
         "signature": signature,

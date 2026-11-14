@@ -1,124 +1,229 @@
-"""API routes for SOC Assistant."""
+"""Endpoint REST FastAPI untuk SOC Assistant."""
 
-from fastapi import APIRouter, HTTPException
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from soc_assistant.config import settings
-from soc_assistant.triage.engine import OllamaClient, TriageEngine
-from soc_assistant.triage.schema import TriageOutput
+from soc_assistant.config import PROJECT_ROOT, settings
+from soc_assistant.db import repo
+from soc_assistant.db.schema import get_connection
+from soc_assistant.grouping import persist_groups
+from soc_assistant.ingest import ingest_file
+from soc_assistant.llm.ollama_client import OllamaClient
+from soc_assistant.triage.service import as_enrichment, triage_batch, triage_group
 
 router = APIRouter()
 
-# Initialize Ollama client and engine
-ollama_client = OllamaClient(
-    base_url=settings.OLLAMA_URL,
-    model=settings.OLLAMA_MODEL,
-    timeout=int(settings.OLLAMA_TIMEOUT_SECONDS),
-)
 
-# Simple in-memory cache for triage results
-triage_cache = {}
+def get_db():
+    conn = get_connection()
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
-# Pydantic models for API requests/responses
-class TriageContext(BaseModel):
-    """Context for triage engine."""
-    signature: str = Field(..., description="Alert signature")
-    category: str = Field(..., description="Alert category")
-    source_severity: int = Field(..., ge=1, le=3, description="Suricata severity: 1=tinggi, 2=sedang, 3=rendah")
-    alert_count: int = Field(default=1, ge=1, description="Jumlah alert dalam grup")
-    duration_seconds: float = Field(default=0.0, ge=0, description="Durasi grup dalam detik")
-    src_ip: str = Field(..., description="IP sumber")
-    src_role: str = Field(default="", description="Peran IP sumber")
-    dst_ip: str = Field(..., description="IP tujuan")
-    dst_ports: list = Field(default=[], description="Port tujuan")
-    dst_role: str = Field(default="", description="Peran IP tujuan")
-    dst_criticality: str = Field(default="", description="Kritikalitas tujuan")
-    dst_service: str = Field(default="", description="Layanan tujuan")
-    http_method: str = Field(default="", description="HTTP method")
-    http_url: str = Field(default="", description="HTTP URL")
-    http_status: int = Field(default=0, ge=0, description="HTTP status code")
-    user_agent: str = Field(default="", description="User-Agent")
-    related_signatures: list = Field(default=[], description="Signature terkait dari src_ip dalam 10 menit terakhir")
-    payload_excerpt: str = Field(default="", description="Payload excerpt (maks 500 karakter)")
+def _json_field(value: Any) -> Any:
+    if value is None or isinstance(value, (list, dict)):
+        return value
+    try:
+        return json.loads(value)
+    except (json.JSONDecodeError, TypeError):
+        return value
+
+
+def _triage_payload(result: dict[str, Any]) -> dict[str, Any]:
+    payload = dict(result)
+    for key in ("indicators", "recommended_actions"):
+        payload[key] = _json_field(payload.get(key))
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# Models
+# ---------------------------------------------------------------------------
+
+class IngestRequest(BaseModel):
+    path: str = Field(..., description="Path file EVE (relatif root repo atau absolut)")
+    group: bool = Field(default=True, description="Langsung hitung grup setelah ingest")
 
 
 class TriageRequest(BaseModel):
-    """Request untuk menjalankan triase."""
-    model: str = Field(default=settings.OLLAMA_MODEL, description="Model Ollama")
-    prompt_version: str = Field(default="v1", description="Versi prompt")
-    enrichment: bool = Field(default=True, description="Apakah enrichment aktif")
+    model: Optional[str] = None
+    prompt_version: Optional[str] = None
+    enrichment: str = Field(default=settings.ENRICHMENT, pattern="^(on|off)$")
+    force: bool = False
 
 
-class TriageResponse(BaseModel):
-    """Response dari triase."""
-    verdict: str
-    severity: str
-    attack_category: str
-    confidence: float
-    summary: str
-    reasoning: str
-    indicators: list
-    recommended_actions: list
-    valid_json: int
-    attempts: int
-    latency_ms: int
-    raw_response: str
+class BatchRequest(TriageRequest):
+    split: Optional[str] = Field(default=None, pattern="^(dev|test)$")
+    limit: Optional[int] = Field(default=None, ge=1)
 
 
-@router.post("/groups/{group_id}/triage", response_model=TriageResponse)
-async def triage_group(group_id: int, request: TriageRequest = TriageRequest()):
-    """Jalankan triase satu grup alert."""
-    # Ambil context dari cache atau database (placeholder)
-    # Untuk sekarang, gunakan context contoh
-    context = {
-        "signature": "ET INFO Potential SQL Injection Attack",
-        "category": "attempted-recon",
-        "source_severity": 2,
-        "alert_count": 1,
-        "duration_seconds": 0,
-        "src_ip": "172.28.0.10",
-        "src_role": "attacker",
-        "dst_ip": "172.28.0.20",
-        "dst_ports": [80],
-        "dst_role": "server",
-        "dst_criticality": "high",
-        "dst_service": "http",
-        "http_method": "GET",
-        "http_url": "/dvwa/phpids/prepareGET.php",
-        "http_status": 200,
-        "user_agent": "sqlmap/1.0",
-        "related_signatures": ["ET INFO SQL Injection"],
-        "payload_excerpt": "id=' UNION SELECT NULL--",
+class FeedbackRequest(BaseModel):
+    triage_result_id: int
+    is_correct: bool
+    correct_severity: Optional[str] = Field(
+        default=None, pattern="^(info|low|medium|high|critical)$"
+    )
+    comment: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+@router.post("/ingest")
+def ingest(request: IngestRequest, conn: sqlite3.Connection = Depends(get_db)):
+    path = Path(request.path)
+    if not path.is_absolute():
+        path = PROJECT_ROOT / path
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"File tidak ditemukan: {path}")
+    try:
+        stats = ingest_file(path, settings.resolved_db_path(), auto_init=False)
+        groups = persist_groups(conn) if request.group else None
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ingested": stats, "groups": groups}
+
+
+@router.get("/groups")
+def list_groups(
+    status: Optional[str] = Query(default=None, pattern="^(labeled|unlabeled|triaged|untriaged)$"),
+    severity: Optional[str] = Query(default=None, pattern="^(info|low|medium|high|critical)$"),
+    since: Optional[str] = None,
+    until: Optional[str] = None,
+    limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    rows = repo.list_groups(
+        conn,
+        status=status,
+        severity=severity,
+        since=since,
+        until=until,
+        limit=limit,
+        offset=offset,
+    )
+    return {"count": len(rows), "items": rows}
+
+
+@router.get("/groups/{group_id}")
+def group_detail(group_id: int, conn: sqlite3.Connection = Depends(get_db)):
+    group = repo.get_group(conn, group_id)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Group tidak ditemukan")
+    latest = repo.latest_triage(conn, group_id)
+    return {
+        "group": group,
+        "alerts": repo.get_group_alerts(conn, group_id),
+        "label": repo.get_label(conn, group_id),
+        "triage": _triage_payload(latest) if latest else None,
+        "feedback": repo.feedback_for_triage(conn, latest["id"]) if latest else [],
     }
 
-    engine = TriageEngine(ollama_client, settings.SYSTEM_PROMPT, settings.OUTPUT_LANGUAGE)
-    result = engine.execute(context)
 
-    return TriageResponse(
-        verdict=result.get("verdict", ""),
-        severity=result.get("severity", ""),
-        attack_category=result.get("attack_category", ""),
-        confidence=result.get("confidence", 0.0),
-        summary=result.get("summary", ""),
-        reasoning=result.get("reasoning", ""),
-        indicators=result.get("indicators", []),
-        recommended_actions=result.get("recommended_actions", []),
-        valid_json=result.get("valid_json", 0),
-        attempts=result.get("attempts", 1),
-        latency_ms=result.get("latency_ms", 0),
-        raw_response=result.get("raw_response", ""),
+@router.post("/groups/{group_id}/triage")
+def run_triage(
+    group_id: int,
+    request: TriageRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    try:
+        result = triage_group(
+            conn,
+            group_id,
+            model=request.model,
+            prompt_version=request.prompt_version,
+            enrichment=request.enrichment,
+            force=request.force,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Triase gagal: {exc}") from exc
+    return _triage_payload(result)
+
+
+@router.post("/triage/batch")
+def run_batch(request: BatchRequest, conn: sqlite3.Connection = Depends(get_db)):
+    result = triage_batch(
+        conn,
+        model=request.model,
+        prompt_version=request.prompt_version,
+        enrichment=request.enrichment,
+        split=request.split,
+        limit=request.limit,
+        force=request.force,
     )
+    return result
 
 
-@router.post("/triage/batch", response_model=dict)
-async def triage_batch():
-    """Triase semua grup yang belum dinilai."""
-    # Placeholder implementation
-    return {"message": "Batch triase belum diimplementasikan", "count": 0}
+@router.post("/feedback")
+def submit_feedback(
+    request: FeedbackRequest, conn: sqlite3.Connection = Depends(get_db)
+):
+    triage = repo.get_triage_result(conn, request.triage_result_id)
+    if triage is None:
+        raise HTTPException(status_code=404, detail="triage_result tidak ditemukan")
+    feedback_id = repo.insert_feedback(
+        conn,
+        triage_result_id=request.triage_result_id,
+        is_correct=request.is_correct,
+        correct_severity=request.correct_severity,
+        comment=request.comment,
+    )
+    return {"id": feedback_id, "status": "saved"}
+
+
+@router.get("/stats")
+def get_stats(conn: sqlite3.Connection = Depends(get_db)):
+    return repo.stats(conn)
+
+
+@router.get("/eval/runs")
+def eval_runs(
+    limit: int = Query(default=100, ge=1, le=500),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    rows = repo.list_eval_runs(conn, limit=limit)
+    return {"count": len(rows), "items": rows}
+
+
+@router.get("/eval/runs/{run_id}")
+def eval_run_detail(run_id: int, conn: sqlite3.Connection = Depends(get_db)):
+    run = repo.get_eval_run(conn, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run tidak ditemukan")
+    return {
+        "run": run,
+        "metrics": run.get("metrics", {}),
+        "errors": repo.list_run_errors(conn, run_id, limit=100),
+    }
 
 
 @router.get("/health")
-async def health_check():
-    """Cek API, DB, dan Ollama."""
-    return {"status": "ok", "ollama_url": settings.OLLAMA_URL}
+def health(conn: sqlite3.Connection = Depends(get_db)):
+    try:
+        conn.execute("SELECT 1").fetchone()
+        database = {"ok": True}
+    except Exception as exc:
+        database = {"ok": False, "error": str(exc)}
+
+    ollama = OllamaClient().check_health()
+    healthy = bool(database.get("ok") and ollama.get("ok"))
+    return {
+        "status": "ok" if healthy else "degraded",
+        "database": database,
+        "ollama": ollama,
+        "enrichment": as_enrichment(settings.ENRICHMENT),
+        "prompt_version": settings.PROMPT_VERSION,
+    }

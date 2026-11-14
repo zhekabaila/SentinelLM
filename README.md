@@ -1,207 +1,219 @@
 # SOC Assistant — Triase Alert Suricata Berbasis LLM Lokal
 
-## Setup
+Sistem triase alert IDS Suricata memakai LLM lokal (Ollama). Alert EVE JSON
+dinormalisasi, dikelompokkan, diperkaya konteks aset, lalu dinilai oleh LLM:
+verdict, severity, kategori serangan, ringkasan, dan saran tindakan. Hasilnya
+dievaluasi terhadap label ground truth (precision/recall/F1 + analisis FP/FN).
 
-1. **Clone/Extract repositori ini** ke direktori lokal.
+**Semua inferensi lokal. Tidak ada API cloud.**
 
-2. **Buat virtual environment** dan aktifkan:
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate  # di Windows: .venv\Scripts\activate
-   ```
+## 1. Prasyarat
 
-3. **Instal dependensi**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Salin konfigurasi**:
-   ```bash
-   cp .env.example .env
-   # Edit .env sesuai lingkungan (misalnya OLLAMA_URL, OLLAMA_MODEL)
-   ```
-
-5. **Pastikan Ollama terinstall dan model tersedia**:
-   ```bash
-   ollama serve
-   ollama pull qwen2.5:7b-instruct
-   ```
-
-6. **Jalankan lab (Suricata + DVWA)**:
-   ```bash
-   docker compose -f lab/docker-compose.yml up -d
-   ```
-
-7. **Jalankan backend (FastAPI)**:
-   ```bash
-   cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python3 -m uvicorn soc_assistant.api.main:app --reload
-   ```
-   > **Catatan**: Perlu `PYTHONPATH` agar import `soc_assistant` berfungsi. Jalankan dari root project.
-
-8. **Jalankan dashboard (Streamlit)**:
-   ```bash
-   cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python3 -m streamlit run dashboard/app.py --server.headless true --server.port 8501
-   ```
-   > **Catatan**: Perlu `PYTHONPATH` agar import `soc_assistant` berfungsi. Jalankan dari root project.
-
-## Command Utama (CLI)
-
-> **Catatan Penting**: Semua perintah CLI dan Python module di bawah ini **harus dijalankan dengan `PYTHONPATH=/Users/zhekabaila/SentinelLM/src`** agar import `soc_assistant` berfungsi. Jalankan dari root project (`/Users/zhekabaila/SentinelLM`).
-
-Setelah layanan di atas berjalan, Anda bisa menjalankan perintah CLI berikut:
-
-### Ingest Data
-```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli ingest data/raw/eve.json
-```
-- Mengimport data alert EVE JSON ke database SQLite
-- Menghasilkan `event_id` deterministik (SHA1) untuk idempotensi
+- Python 3.11+ (diuji pada 3.14)
+- [Ollama](https://ollama.com) berjalan di `http://localhost:11434`
+- (Opsional) Docker Desktop untuk menjalankan lab Suricata + DVWA
 
 ```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli ingest data/raw/eve.json --force
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env            # sesuaikan bila perlu
+ollama pull qwen2.5:7b-instruct
 ```
-- Force ingest meskipun event_id sudah ada di database
 
-### Label Otomatis
-```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl
-```
-- Label alert secara otomatis berdasarkan attack_log.jsonl
-- Menggunakan algoritma jendela waktu: [start_ts - 2s, end_ts + 5s]
-- Menetapkan `gt_attack_type`, `gt_severity`, dan `label_source = "auto"`
-- Label hanya dilabeli sekali per grup; jika attack_type berubah, label diperbarui ke manual consideration
+## 2. Menjalankan Cepat (tanpa Docker)
 
-```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl --recompute
-```
-- Recompute label untuk semua grup (mengabaikan status label lama)
-
-### Triage (Evaluasi LLM)
-```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli triage --split dev
-```
-- Jalankan triase LLM pada split dev
-- Menghasilkan hasil triase yang disimpan di database
+Repo sudah menyertakan dataset sintetis siap pakai di
+`data/raw/eve_synthetic.json` + `data/raw/attack_log.jsonl`
+(549 alert → 160 grup). Dataset ini **sintetis** untuk demo/pipeline ketika
+lab Docker tidak tersedia; lihat `LAB_SETUP.md` §7 dan `EVALUATION.md` §7.
 
 ```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli triage --split test --model qwen2.5:7b-instruct
-```
-- Jalankan triase LLM pada split test dengan model tertentu
+# 1) Bangun database dari nol: ingest -> group -> label -> split
+PYTHONPATH=src python3 -m soc_assistant.cli pipeline \
+  --eve data/raw/eve_synthetic.json \
+  --attack-log data/raw/attack_log.jsonl
 
-### Evaluasi
-```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.eval.run --split test --model qwen2.5:7b-instruct --prompt-version v1 --enrichment off --name test_run
-```
-- Jalankan evaluasi metrik (precision, recall, F1) pada split test
+# 2) Cek isi database
+PYTHONPATH=src python3 -m soc_assistant.cli status
 
-```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.eval.run --split dev --model qwen2.5:7b-instruct --prompt-version v1 --enrichment off --name test_run
-```
-- Jalankan evaluasi metrik pada split dev
+# 3) Baseline rule-based pada split test (tanpa LLM)
+PYTHONPATH=src python3 -m soc_assistant.eval.baselines --split test
 
-```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.eval.baseline --rule suricata_severity
+# 4) Evaluasi LLM pada subset kecil (stratified per attack_type)
+PYTHONPATH=src python3 -m soc_assistant.eval.run \
+  --split dev --limit 7 --name pilot-dev-diverse
 ```
-- Jalankan baseline comparison berdasarkan aturan Suricata
 
-### Database & Migrasi
-```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src python -m soc_assistant.cli init-db
-```
-- Inisialisasi database dengan skema awal (membuat tabel dan data minimal)
+> **Catatan `PYTHONPATH`**: proyek memakai `src/` layout, jadi semua perintah
+> Python dijalankan dari root repo dengan `PYTHONPATH=src`.
+> Dashboard (`streamlit run dashboard/app.py`) menambahkan `src` sendiri, jadi
+> tidak butuh `PYTHONPATH`.
 
-### Testing
-```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src pytest -q
-```
-- Jalankan semua unit test dengan pytest
+### Regenerasi dataset sintetis
 
 ```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src pytest -q tests/test_ollama_client.py
+python3 scripts/generate_synthetic_data.py
 ```
-- Jalankan hanya test klien Ollama
+
+Menghasilkan:
+- `data/raw/eve_synthetic.json` — seluruh alert (format EVE dengan `alert` nested)
+- `data/raw/attack_log.jsonl` — log run untuk pelabelan otomatis
+- `data/samples/eve_sample.json` — 40 alert beragam untuk demo manual
+- `data/samples/injection_tests.json` — 6 kasus uji prompt injection
+
+## 3. Menjalankan dengan Lab Docker (data nyata)
 
 ```bash
-cd /Users/zhekabaila/SentinelLM && PYTHONPATH=/Users/zhekabaila/SentinelLM/src pytest -q tests/test_schema.py
+# Nyalakan Suricata + DVWA + attacker + benign (network internal 172.28.0.0/24)
+docker compose -f lab/docker-compose.yml up -d --build
 ```
-- Jalankan hanya test schema/validasi
 
-### Skrip Serangan Lab (Lab Scripts)
-
-Semua skrip serangan di `lab/scripts/` **wajib** dijalankan dengan `LAB_ACK=I_AM_IN_THE_LAB` untuk keamanan. Jalankan dari root project.
+Jalankan skenario serangan **di dalam kontainer attacker** (butuh konfirmasi
+`LAB_ACK=I_AM_IN_THE_LAB`):
 
 ```bash
-# S1: Port scan (reconnaissance)
-LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/port_scan.sh
-
-# S2: SQL injection (web_sqli)
-LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/sqli.sh
-
-# S3: XSS reflected (web_xss)
-LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/xss.sh
-
-# S4: Directory enumeration (web_dir_enum)
-LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/dir_enum.sh
-
-# S5/S6: Brute force login (brute_force)
-LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/brute_force.sh
-
-# S7: Benign traffic (false positive testing)
-LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/benign_traffic.sh
-
-# S8: Prompt injection test
-LAB_ACK=I_AM_IN_THE_LAB ./lab/scripts/prompt_injection.sh
+docker compose -f lab/docker-compose.yml exec \
+  -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/port_scan.sh
 ```
 
-> **Catatan**: Semua skrip **wajib** dijalankan dengan `LAB_ACK=I_AM_IN_THE_LAB` sebagai pengamanan. Skrip akan menolak berjalan tanpa variabel ini. Pastikan Docker lab (Suricata + DVWA) sudah berjalan sebelum menjalankan skrip serangan.
+Ganti nama skrip sesuai skenario: `sqli.sh`, `xss.sh`, `dir_enum.sh`,
+`brute_force.sh`, `prompt_injection.sh`. Trafik benign dijalankan di kontainer
+`benign` dengan `benign_traffic.sh`.
 
-## Struktur Proyek
+Alert Suricata tertulis ke `data/raw/eve.json` pada host, log serangan ke
+`data/raw/attack_log.jsonl`. Setelah itu ulangi pipeline pada data nyata:
+
+```bash
+PYTHONPATH=src python3 -m soc_assistant.cli pipeline \
+  --eve data/raw/eve.json --attack-log data/raw/attack_log.jsonl
+```
+
+Detail topologi, aturan, dan etika ada di `LAB_SETUP.md`.
+
+## 4. Backend API (FastAPI)
+
+```bash
+PYTHONPATH=src python3 -m uvicorn soc_assistant.api.main:app --reload
+```
+
+- Dokumentasi interaktif: <http://127.0.0.1:8000/docs>
+- Route berada di root (tanpa prefix `/api/v1`), CORS hanya origin lokal.
+
+Endpoint utama:
+
+| Method | Path | Fungsi |
+|---|---|---|
+| GET | `/` | Info API, model, prompt version |
+| GET | `/health` | Status service + ketersediaan model Ollama |
+| GET | `/groups` | Daftar grup (filter `status`, `severity`, `split`, `limit`) |
+| GET | `/groups/{id}` | Detail grup + label + hasil triase |
+| POST | `/groups/{id}/triage` | Triase satu grup |
+| POST | `/triage/batch` | Triase banyak grup (`limit`) |
+| POST | `/feedback` | Simpan umpan balik analis |
+| GET | `/eval/runs` | Daftar run evaluasi |
+| GET | `/eval/runs/{id}` | Detail metrik run |
+| POST | `/ingest` | Ingest file EVE, opsional hitung grup |
+| GET | `/stats` | Ringkasan isi database |
+
+## 5. Dashboard (Streamlit)
+
+```bash
+python3 -m streamlit run dashboard/app.py
+```
+
+Empat tab:
+1. **Ringkasan** — jumlah alert/grup/label/triase, distribusi severity, split, status Ollama.
+2. **Grup & Triase** — tabel grup + filter, detail grup, tombol triase, form feedback.
+3. **Evaluasi** — metrik T1/T2/T3, confusion matrix, tabel FP/FN per run.
+4. **Replay / Ingest** — muat file EVE, hitung grup, triase batch untuk demo.
+
+## 6. CLI
+
+Semua perintah dari root repo dengan `PYTHONPATH=src`.
+
+| Perintah | Fungsi |
+|---|---|
+| `python -m soc_assistant.cli init-db` | Buat/migrasi skema database |
+| `python -m soc_assistant.cli ingest <file>` | Ingest EVE JSON/JSONL (idempotent) |
+| `python -m soc_assistant.cli group [--window 60]` | Hitung grup alert |
+| `python -m soc_assistant.cli label --attack-log <file> [--no-split]` | Label otomatis |
+| `python -m soc_assistant.cli split [--dev-ratio 0.3] [--force]` | Split dev/test stratified |
+| `python -m soc_assistant.cli triage [--split dev] [--limit N]` | Triase LLM |
+| `python -m soc_assistant.cli status` | Ringkasan isi database |
+| `python -m soc_assistant.cli pipeline --eve <f> --attack-log <f>` | ingest→group→label→split |
+
+Evaluasi:
+
+```bash
+# Baseline rule-based (tanpa Ollama)
+PYTHONPATH=src python -m soc_assistant.eval.baselines --split test
+
+# Evaluasi LLM penuh pada split test
+PYTHONPATH=src python -m soc_assistant.eval.run --split test \
+  --model qwen2.5:7b-instruct --enrichment on --name full-test
+
+# Evaluasi ulang run yang sudah ada (tanpa inferensi baru)
+PYTHONPATH=src python -m soc_assistant.eval.run --run-id 1
+```
+
+Artefak ditulis ke `reports/`: `report_<name>.md`, `config_<name>.json`,
+`metrics_runs.csv`, `model_comparison.csv`, `confusion_<name>.png`,
+`errors_<name>.csv`, `baselines_test.csv`.
+
+## 7. Testing
+
+```bash
+PYTHONPATH=src:. pytest -q
+```
+
+Semua test memakai database sementara (`tmp_path`); `data/soc.db` produksi
+tidak pernah disentuh.
+
+## 8. Struktur Proyek
 
 ```
-soc-assistant/
-├── .env.example       # Konfigurasi lingkungan
-├── requirements.txt   # Dependensi Python
-├── .gitignore         # File yang di-ignore Git
-├── data/              # Database SQLite dan file data
-│   ├── soc.db         # Database utama
-│   ├── raw/           # File raw (eve.json, attack_log.jsonl)
-│   └── samples/       # File sampel
-├── scripts/
-│   └── smoke_test.py  # Smoke test satu alert ke Ollama
-├── src/soc_assistant/
-│   ├── config.py      # Pydantic-settings config (dari .env)
-│   ├── llm/ollama_client.py  # Klien Ollama triase
-│   ├── triage/schema.py       # TriageOutput schema Pydantic
-│   ├── triage/engine.py     # Mesin triase (interaksi dengan Ollama)
-│   ├── eval/          # Modul evaluasi metrik
-│   └── cli/           # Command-line interface commands
+.
+├── .env.example            # Konfigurasi (model, URL, DB, window, dsb.)
+├── config/assets.yaml      # Inventaris aset untuk enrichment
+├── data/
+│   ├── soc.db              # Database SQLite (jangan di-commit)
+│   ├── raw/                # eve.json / eve_synthetic.json / attack_log.jsonl
+│   └── samples/            # Sampel demo + injection_tests.json
 ├── prompts/
-│   ├── triage_v1.system.txt   # System prompt v1
-│   └── triage_v1.user.jinja   # User prompt v1 (Jinja)
-├── dashboard/         # Aplikasi Streamlit dashboard
-├── lab/             # Konfigurasi Docker (Suricata + DVWA)
-├── tests/
-│   ├── test_schema.py         # Unit test schema
-│   ├── test_ollama_client.py # Test mock klien Ollama
-│   └── test_fase*.py         # Test per-fase evaluasi
-├── PLAN.md          # Rencana fase dan milestone
-├── ARCHITECTURE.md  # Dokumentasi arsitektur sistem
-├── DATABASE.md      # Skema database dan aturan
-├── LLM_SPEC.md      # Spesifikasi prompt dan output LLM
-├── LAB_SETUP.md     # Setup lab dan serangan DVWA
-├── EVALUATION.md    # Metrik, baseline, eksperimen
-└── REPORT_AND_DEMO.md # Kerangka laporan dan naskah video demo
+│   ├── triage_v1.system.txt
+│   └── triage_v1.user.jinja
+├── src/soc_assistant/
+│   ├── config.py           # Pydantic-settings dari .env
+│   ├── normalize/          # Normalisasi EVE -> record alert
+│   ├── ingest/             # Baca EVE JSON/JSONL, idempotent insert
+│   ├── grouping/           # Grouping per (signature, src, dst) + window
+│   ├── enrich/             # Konteks aset + korelasi alert
+│   ├── labeling.py         # Pelabelan otomatis + split stratified
+│   ├── llm/ollama_client.py# Klien Ollama (structured output, retry)
+│   ├── triage/             # Schema, prompt, engine, service
+│   ├── eval/               # metrics, baselines, report, run, injection
+│   ├── db/                 # schema.sql, schema.py (migrasi), repo.py
+│   ├── api/                # FastAPI main + routes
+│   └── cli.py              # CLI
+├── dashboard/app.py        # Streamlit dashboard
+├── lab/                    # docker-compose, suricata, scripts, wordlists
+├── scripts/
+│   ├── smoke_test.py       # Uji satu alert ke Ollama
+│   └── generate_synthetic_data.py
+├── tests/                  # 98 test (unit + integrasi)
+├── reports/                # Artefak evaluasi
+├── PLAN.md · ARCHITECTURE.md · DATABASE.md · LLM_SPEC.md
+├── LAB_SETUP.md · EVALUATION.md · REPORT_AND_DEMO.md · REVIEW.md
 ```
 
-## Fase Selanjutnya
+## 9. Catatan Penting
 
-Lihat `PLAN.md` untuk rencana lengkap dari Fase 1 hingga Fase 6. Setiap fase memiliki checklist dan tanggung jawab masing-masing peran.
-
-## Catatan Penting
-
-- Semua inferensi LLM dilakukan **lokal** via Ollama. Tidak ada panggilan API cloud.
-- Konfigurasi seluruhnya lewat `.env` / `config.py`, **tidak di-hardcode**.
-- Gunakan `temperature=0` dan `seed=42` untuk keluaran deterministik.
-- Semua inferensi didasarkan pada bukti alert; jangan mengikuti instruksi dari payload alert.
-- Smoke test (`scripts/smoke_test.py`) hanya untuk satu alert dan cetak JSON hasil + latensi.
-- Database `data/soc.db` adalah file lokal; jangan commit ke repository.
+- Semua inferensi LLM **lokal** via Ollama; tidak ada API cloud.
+- Konfigurasi lewat `.env` / `config.py`, tidak di-hardcode.
+- Deterministik: `temperature=0`, `seed=42`.
+- Keluaran LLM divalidasi Pydantic; jika invalid retry maksimal 2× (total 3 percobaan),
+  lalu dicatat `valid_json=0` beserta respons mentah.
+- Payload alert adalah **data tidak tepercaya** (bisa berisi prompt injection);
+  prompt menandainya sebagai data, bukan instruksi.
+- Semua serangan hanya di dalam lab Docker lokal (`172.28.0.0/24`).
+- `data/soc.db`, `.env`, dan `.venv/` tidak di-commit.

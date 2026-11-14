@@ -62,6 +62,38 @@ class TestTriageOutput:
         assert result.verdict == "uncertain"
         assert result.confidence == 0.3
 
+    def test_confidence_percent_normalized(self):
+        """Model lokal kadang mengembalikan 80; normalisasi ke 0.8."""
+        data = {
+            "verdict": "true_positive",
+            "severity": "high",
+            "attack_category": "web_sqli",
+            "confidence": 80,
+            "summary": "Test",
+            "reasoning": "Test",
+            "indicators": [],
+            "recommended_actions": [],
+        }
+        assert TriageOutput.model_validate(data).confidence == 0.8
+        assert (
+            TriageOutput.model_validate({**data, "confidence": "85%"}).confidence
+            == 0.85
+        )
+
+    def test_invalid_confidence_raises(self):
+        data = {
+            "verdict": "true_positive",
+            "severity": "high",
+            "attack_category": "web_sqli",
+            "confidence": 101,
+            "summary": "Test",
+            "reasoning": "Test",
+            "indicators": [],
+            "recommended_actions": [],
+        }
+        with pytest.raises(Exception):
+            TriageOutput.model_validate(data)
+
     @pytest.mark.parametrize("category", [
         "reconnaissance", "web_sqli", "web_xss", "web_dir_enum",
         "brute_force", "malware_c2", "policy_violation", "benign", "other",

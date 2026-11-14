@@ -1,305 +1,559 @@
-"""Dashboard aplikasi Streamlit untuk SOC Assistant."""
+"""Dashboard Streamlit SOC Assistant.
 
-import streamlit as st
+Menampilkan data nyata dari SQLite (``db.repo``), menjalankan triase lewat
+``triage.service``, menerima umpan balik analis, dan menampilkan hasil
+evaluasi yang tersimpan (confusion matrix, FP/FN). Tidak ada metrik dummy.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-import json
-import sqlite3
-from datetime import datetime
+import streamlit as st
 
-from soc_assistant.config import settings
-from soc_assistant.db.schema import get_connection
+# Pastikan ``src`` ada di sys.path saat dijalankan via `streamlit run`.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = PROJECT_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from soc_assistant.config import settings  # noqa: E402
+from soc_assistant.db import repo  # noqa: E402
+from soc_assistant.db.schema import get_connection, init_db  # noqa: E402
+from soc_assistant.eval.metrics import flatten_metrics  # noqa: E402
+from soc_assistant.grouping import persist_groups  # noqa: E402
+from soc_assistant.ingest import ingest_file  # noqa: E402
+from soc_assistant.llm.ollama_client import OllamaClient  # noqa: E402
+from soc_assistant.triage.service import as_enrichment, triage_batch, triage_group  # noqa: E402
+
+SEVERITY_ORDER = ["info", "low", "medium", "high", "critical"]
+SEVERITY_COLORS = {
+    "info": "#94a3b8",
+    "low": "#38bdf8",
+    "medium": "#fbbf24",
+    "high": "#fb923c",
+    "critical": "#ef4444",
+}
 
 
-def init_page():
-    """Inisialisasi halaman Streamlit."""
+# ---------------------------------------------------------------------------
+# Util
+# ---------------------------------------------------------------------------
+
+def get_db():
+    """Buka koneksi database baru (dipakai per rerun Streamlit)."""
+    init_db()
+    return get_connection()
+
+
+def json_list(value) -> list:
+    if isinstance(value, list):
+        return value
+    if not value:
+        return []
+    try:
+        parsed = json.loads(value)
+        return parsed if isinstance(parsed, list) else []
+    except (json.JSONDecodeError, TypeError):
+        return []
+
+
+def groups_dataframe(conn, **filters) -> pd.DataFrame:
+    rows = repo.list_groups(conn, limit=1000, **filters)
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows)
+    for column in ("gt_is_attack", "alert_count", "confidence"):
+        if column in df.columns:
+            df[column] = pd.to_numeric(df[column], errors="coerce")
+    return df
+
+
+def severity_badge(value) -> str:
+    color = SEVERITY_COLORS.get(str(value), "#64748b")
+    return (
+        f"<span style='background:{color};color:#0b1120;padding:2px 8px;"
+        f"border-radius:8px;font-weight:600'>{value}</span>"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Halaman
+# ---------------------------------------------------------------------------
+
+def page_overview(conn) -> None:
+    st.header("Ringkasan")
+    stats = repo.stats(conn)
+    if stats["groups"] == 0:
+        st.info(
+            "Database masih kosong. Buka tab **Replay / Ingest** untuk memuat "
+            "data EVE, atau jalankan `python -m soc_assistant.cli pipeline`."
+        )
+
+    c1, c2, c3, c4, c5 = st.columns(5)
+    c1.metric("Alert", stats["alerts"])
+    c2.metric("Grup", stats["groups"])
+    c3.metric("Berlabel", stats["labels"])
+    c4.metric("Hasil triase", stats["triage_results"])
+    c5.metric("Umpan balik", stats["feedback"])
+
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Distribusi severity ground truth")
+        dist = stats["label_severity_distribution"]
+        if dist:
+            frame = pd.DataFrame(
+                {"severity": list(dist.keys()), "jumlah": list(dist.values())}
+            )
+            frame["severity"] = pd.Categorical(
+                frame["severity"], categories=SEVERITY_ORDER, ordered=True
+            )
+            frame = frame.sort_values("severity")
+            fig = px.bar(
+                frame,
+                x="severity",
+                y="jumlah",
+                color="severity",
+                color_discrete_map=SEVERITY_COLORS,
+            )
+            fig.update_layout(showlegend=False, height=320, margin=dict(t=20))
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.caption("Belum ada label.")
+
+    with right:
+        st.subheader("Distribusi severity hasil triase")
+        dist = stats["triage_severity_distribution"]
+        if dist:
+            frame = pd.DataFrame(
+                {"severity": list(dist.keys()), "jumlah": list(dist.values())}
+            )
+            frame["severity"] = pd.Categorical(
+                frame["severity"], categories=SEVERITY_ORDER + ["invalid"], ordered=True
+            )
+            frame = frame.sort_values("severity")
+            fig = px.bar(
+                frame,
+                x="severity",
+                y="jumlah",
+                color="severity",
+                color_discrete_map={**SEVERITY_COLORS, "invalid": "#475569"},
+            )
+            fig.update_layout(showlegend=False, height=320, margin=dict(t=20))
+            st.plotly_chart(fig, use_container_width=True)
+        else:
+            st.caption("Belum ada hasil triase.")
+
+    st.subheader("Split")
+    split_dist = stats["split_distribution"]
+    if split_dist:
+        st.write(
+            " · ".join(f"**{key}**: {value}" for key, value in split_dist.items())
+        )
+    else:
+        st.caption("Split belum dibekukan.")
+
+    st.subheader("Status layanan")
+    health = OllamaClient().check_health()
+    if health.get("ok"):
+        if health.get("model_available"):
+            st.success(f"Ollama aktif dan model `{settings.OLLAMA_MODEL}` tersedia.")
+        else:
+            st.warning(
+                f"Ollama aktif, tetapi model `{settings.OLLAMA_MODEL}` tidak ada. "
+                f"Tersedia: {', '.join(health.get('models', [])) or '-'}"
+            )
+    else:
+        st.error(f"Ollama tidak terjangkau: {health.get('error', 'unknown')}")
+
+
+def page_groups(conn) -> None:
+    st.header("Grup alert & triase")
+
+    with st.expander("Filter", expanded=True):
+        col1, col2, col3 = st.columns(3)
+        status = col1.selectbox(
+            "Status",
+            ["semua", "labeled", "unlabeled", "triaged", "untriaged"],
+            index=0,
+        )
+        severity = col2.selectbox("Severity prediksi", ["semua"] + SEVERITY_ORDER, index=0)
+        limit = col3.slider("Maksimum baris", 10, 500, 100, step=10)
+
+    filters = {}
+    if status != "semua":
+        filters["status"] = status
+    if severity != "semua":
+        filters["severity"] = severity
+
+    df = groups_dataframe(conn, **filters)
+    if df.empty:
+        st.info("Tidak ada grup yang cocok dengan filter.")
+        return
+
+    df = df.head(limit)
+    display = df[
+        [
+            column
+            for column in (
+                "id",
+                "last_ts",
+                "signature",
+                "src_ip",
+                "dst_ip",
+                "alert_count",
+                "gt_severity",
+                "triage_severity",
+                "verdict",
+                "confidence",
+                "split",
+            )
+            if column in df.columns
+        ]
+    ].rename(
+        columns={
+            "id": "ID",
+            "last_ts": "Waktu",
+            "signature": "Signature",
+            "src_ip": "Src",
+            "dst_ip": "Dst",
+            "alert_count": "Jumlah",
+            "gt_severity": "GT",
+            "triage_severity": "Prediksi",
+            "verdict": "Verdict",
+            "confidence": "Conf",
+            "split": "Split",
+        }
+    )
+    st.dataframe(display, use_container_width=True, hide_index=True)
+
+    group_id = st.selectbox(
+        "Pilih grup untuk detail / triase",
+        options=[int(value) for value in df["id"].tolist()],
+        format_func=lambda value: f"#{value} — {df.loc[df['id'] == value, 'signature'].iloc[0][:70]}",
+    )
+    if not group_id:
+        return
+
+    group = repo.get_group(conn, group_id)
+    label = repo.get_label(conn, group_id)
+    triage = repo.latest_triage(conn, group_id)
+
+    left, right = st.columns([3, 2])
+    with left:
+        st.subheader(f"Grup #{group_id}")
+        st.markdown(
+            f"**Signature:** {group['signature']}  \n"
+            f"**Kategori:** {group['category'] or '-'}  \n"
+            f"**Src → Dst:** `{group['src_ip']}` → `{group['dst_ip']}` "
+            f"(port {group['dst_ports']})  \n"
+            f"**Waktu:** {group['first_ts']} s.d. {group['last_ts']}  \n"
+            f"**Jumlah alert:** {group['alert_count']}"
+        )
+        if label:
+            st.markdown(
+                f"**Ground truth:** {severity_badge(label['gt_severity'])} "
+                f"· attack={label['gt_is_attack']} · {label['gt_attack_type']} "
+                f"· split={label['split']} · sumber={label['label_source']}"
+            )
+        alerts = repo.get_group_alerts(conn, group_id)
+        with st.expander(f"Alert mentah ({len(alerts)})", expanded=False):
+            st.dataframe(pd.DataFrame(alerts), use_container_width=True, hide_index=True)
+
+    with right:
+        st.subheader("Triase")
+        enrichment = st.radio(
+            "Enrichment", ["on", "off"], horizontal=True, index=0
+        )
+        force = st.checkbox("Paksa ulang (abaikan cache)", value=False)
+        if st.button("Jalankan triase", type="primary"):
+            with st.spinner("Memanggil Ollama..."):
+                try:
+                    result = triage_group(
+                        conn,
+                        group_id,
+                        enrichment=enrichment,
+                        force=force,
+                    )
+                    st.success(
+                        f"Selesai {'(cache)' if result.get('cached') else ''} "
+                        f"dalam {result.get('latency_ms', 0)} ms"
+                    )
+                    triage = repo.latest_triage(conn, group_id)
+                except Exception as exc:  # tampilkan error ke analis
+                    st.error(f"Triase gagal: {exc}")
+
+        if triage:
+            st.markdown(
+                f"**Verdict:** `{triage['verdict']}`  \n"
+                f"**Severity:** {severity_badge(triage['severity'])}  \n"
+                f"**Kategori:** `{triage['attack_category']}`  \n"
+                f"**Confidence:** {triage['confidence']}  \n"
+                f"**Model:** `{triage['model']}` · prompt `{triage['prompt_version']}` "
+                f"· enrichment {triage['enrichment']}"
+            )
+            st.markdown(f"**Ringkasan:** {triage['summary']}")
+            st.markdown(f"**Alasan:** {triage['reasoning']}")
+            actions = json_list(triage.get("recommended_actions"))
+            indicators = json_list(triage.get("indicators"))
+            if indicators:
+                st.markdown("**Indikator:**")
+                for item in indicators:
+                    st.markdown(f"- {item}")
+            if actions:
+                st.markdown("**Saran tindakan:**")
+                for item in actions:
+                    st.markdown(f"- {item}")
+            if int(triage.get("inconsistent") or 0):
+                st.warning(
+                    "Hasil tidak konsisten: verdict false_positive tetapi "
+                    "kategori/severity tidak sesuai aturan LLM_SPEC."
+                )
+            if int(triage.get("valid_json") or 0) == 0:
+                st.error("Keluaran LLM tidak valid JSON. Respons mentah:")
+                st.code(triage.get("raw_response") or "")
+
+            with st.expander("Umpan balik analis", expanded=False):
+                with st.form("feedback_form"):
+                    is_correct = st.radio(
+                        "Apakah hasil triase benar?", ["Ya", "Tidak"], horizontal=True
+                    )
+                    correct_severity = st.selectbox(
+                        "Severity yang benar (jika salah)",
+                        ["-"] + SEVERITY_ORDER,
+                        index=0,
+                    )
+                    comment = st.text_area("Catatan", height=80)
+                    submitted = st.form_submit_button("Simpan umpan balik")
+                if submitted:
+                    repo.insert_feedback(
+                        conn,
+                        triage_result_id=int(triage["id"]),
+                        is_correct=is_correct == "Ya",
+                        correct_severity=None if correct_severity == "-" else correct_severity,
+                        comment=comment or None,
+                    )
+                    st.success("Umpan balik tersimpan.")
+                    st.rerun()
+
+            history = repo.feedback_for_triage(conn, int(triage["id"]))
+            if history:
+                st.dataframe(
+                    pd.DataFrame(history), use_container_width=True, hide_index=True
+                )
+
+
+def page_evaluation(conn) -> None:
+    st.header("Evaluasi")
+    runs = repo.list_eval_runs(conn, limit=200)
+    if not runs:
+        st.info(
+            "Belum ada run evaluasi. Jalankan "
+            "`python -m soc_assistant.eval.run --split test`."
+        )
+        return
+
+    options = {f"#{run['id']} · {run['name']}": int(run["id"]) for run in runs}
+    chosen = st.selectbox("Pilih run", list(options.keys()))
+    run_id = options[chosen]
+    detail = repo.get_eval_run(conn, run_id)
+    metrics = detail.get("metrics") or {}
+
+    if not metrics:
+        st.warning("Run ini belum memiliki metrik tersimpan.")
+        return
+
+    flat = flatten_metrics(metrics)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Precision (T1)", f"{flat['precision']:.3f}")
+    c2.metric("Recall (T1)", f"{flat['recall']:.3f}")
+    c3.metric("F1 (T1)", f"{flat['f1']:.3f}")
+    c4.metric("Jumlah grup", flat["n"])
+    c1.metric("Macro-F1 (T2)", f"{flat['macro_f1']:.3f}")
+    c2.metric("Within-one", f"{flat['within_one_accuracy']:.3f}")
+    c3.metric("Valid JSON", f"{flat['valid_json_rate']:.1f}%")
+    c4.metric("Latensi median", f"{flat['median_latency_ms']:.0f} ms")
+
+    ci = metrics.get("f1_ci") or {}
+    if ci:
+        st.caption(
+            f"95% bootstrap CI F1: [{ci.get('low', 0):.3f}, {ci.get('high', 0):.3f}] "
+            f"({ci.get('n_boot', 0)} resample)"
+        )
+
+    t2 = metrics.get("t2") or {}
+    matrix = t2.get("confusion_matrix") or []
+    labels = t2.get("confusion_labels") or []
+    if matrix and labels:
+        fig = go.Figure(
+            data=go.Heatmap(
+                z=matrix,
+                x=labels,
+                y=labels,
+                colorscale="Blues",
+                text=matrix,
+                texttemplate="%{text}",
+            )
+        )
+        fig.update_layout(
+            title="Confusion matrix severity (T2)",
+            xaxis_title="Prediksi",
+            yaxis_title="Ground truth",
+            height=460,
+            margin=dict(t=50),
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+    st.subheader("Per kelas")
+    per_class = pd.DataFrame(
+        {
+            "kelas": labels,
+            "precision": [t2.get("precision_per_class", {}).get(c, 0) for c in labels],
+            "recall": [t2.get("recall_per_class", {}).get(c, 0) for c in labels],
+            "f1": [t2.get("f1_per_class", {}).get(c, 0) for c in labels],
+            "support": [t2.get("support", {}).get(c, 0) for c in labels],
+        }
+    )
+    st.dataframe(per_class, use_container_width=True, hide_index=True)
+
+    st.subheader("Analisis false positive / false negative")
+    errors = repo.list_run_errors(conn, run_id, limit=500)
+    if not errors:
+        st.success("Tidak ada FP/FN pada T1 untuk run ini.")
+    else:
+        frame = pd.DataFrame(errors)
+        counts = frame["error_type"].value_counts().rename_axis("tipe").reset_index(name="jumlah")
+        fig = px.bar(counts, x="tipe", y="jumlah", color="tipe")
+        fig.update_layout(showlegend=False, height=280, margin=dict(t=20))
+        st.plotly_chart(fig, use_container_width=True)
+        st.dataframe(
+            frame[
+                [
+                    column
+                    for column in (
+                        "group_id",
+                        "error_type",
+                        "signature",
+                        "gt_severity",
+                        "pred_severity",
+                        "gt_attack_type",
+                        "pred_attack_type",
+                        "confidence",
+                        "summary",
+                    )
+                    if column in frame.columns
+                ]
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    with st.expander("Metrik operasional lengkap", expanded=False):
+        st.json(metrics.get("operational", {}))
+
+    artifacts = sorted(
+        path.name
+        for path in (PROJECT_ROOT / "reports").glob(f"*{detail['name']}*")
+    )
+    if artifacts:
+        st.caption("Artefak: " + ", ".join(f"`reports/{name}`" for name in artifacts))
+
+
+def page_replay(conn) -> None:
+    st.header("Replay & ingest")
+    st.write(
+        "Muat file EVE JSON/JSONL ke database, hitung grup, lalu triase. "
+        "Cocok untuk demo tanpa menjalankan lab Docker."
+    )
+
+    default_path = "data/samples/eve_sample.json"
+    path = st.text_input("Path file EVE", value=default_path)
+    run_group = st.checkbox("Hitung grup setelah ingest", value=True)
+    triage_after = st.checkbox("Langsung triase setelah ingest", value=False)
+    limit = st.number_input(
+        "Batas grup saat triase (0 = semua)", min_value=0, max_value=1000, value=0
+    )
+
+    if st.button("Jalankan ingest", type="primary"):
+        target = Path(path)
+        if not target.is_absolute():
+            target = PROJECT_ROOT / target
+        if not target.exists():
+            st.error(f"File tidak ditemukan: {target}")
+        else:
+            with st.spinner("Meng-ingest..."):
+                stats = ingest_file(target, auto_init=False)
+                st.success(f"Ingest: {stats}")
+                if run_group:
+                    count = persist_groups(conn)
+                    st.success(f"Grouping: {count} grup")
+                if triage_after:
+                    with st.spinner("Memanggil Ollama untuk triase..."):
+                        result = triage_batch(
+                            conn,
+                            limit=int(limit) or None,
+                        )
+                        st.success(
+                            f"Triase: {result['processed']} grup diproses, "
+                            f"{len(result['errors'])} error"
+                        )
+                        if result["errors"]:
+                            st.dataframe(
+                                pd.DataFrame(result["errors"]),
+                                use_container_width=True,
+                                hide_index=True,
+                            )
+
+    st.divider()
+    st.subheader("Pipeline status")
+    stats = repo.stats(conn)
+    st.json(stats)
+
+    st.subheader("Konfigurasi aktif")
+    st.json(
+        {
+            "ollama_url": settings.OLLAMA_URL,
+            "model": settings.OLLAMA_MODEL,
+            "prompt_version": settings.PROMPT_VERSION,
+            "enrichment": as_enrichment(settings.ENRICHMENT),
+            "group_window_seconds": settings.GROUP_WINDOW_SECONDS,
+            "temperature": settings.LLM_TEMPERATURE,
+            "seed": settings.LLM_SEED,
+            "db_path": str(settings.resolved_db_path()),
+        }
+    )
+
+
+def main() -> None:
     st.set_page_config(
-        page_title="SOC Assistant - Triase Alert Suricata",
+        page_title="SOC Assistant — Triase Alert Suricata",
         page_icon="🛡️",
         layout="wide",
     )
-
-
-def load_data():
-    """Muat data dari database."""
-    conn = get_connection()
-    
-    # Load alerts
-    alerts_df = pd.read_sql_query("SELECT * FROM alerts", conn)
-    
-    # Load groups
-    groups_df = pd.read_sql_query("SELECT * FROM alert_groups", conn)
-    
-    # Load labels
-    labels_df = pd.read_sql_query("SELECT * FROM labels", conn)
-    
-    # Load eval runs
-    eval_df = pd.read_sql_query("SELECT * FROM eval_runs", conn)
-    
-    # Load triage results
-    triage_df = pd.read_sql_query("SELECT * FROM triage_results", conn)
-    
-    conn.close()
-    
-    return alerts_df, groups_df, labels_df, eval_df, triage_df
-
-
-def page_antrean_alert(alerts_df, groups_df, labels_df):
-    """Halaman Antrean Alert."""
-    st.title("📋 Antrean Alert")
-    
-    # Filter options
-    col1, col2 = st.columns(2)
-    with col1:
-        severity_filter = st.multiselect(
-            "Filter Severity",
-            options=["All"] + list(groups_df["severity"].unique()) if "severity" in groups_df.columns else [],
-        )
-    with col2:
-        attack_type_filter = st.multiselect(
-            "Filter Attack Type",
-            options=["All"] + list(labels_df["gt_attack_type"].unique()) if "gt_attack_type" in labels_df.columns else [],
-        )
-    
-    # Tampilkan grup
-    st.subheader("Daftar Grup Alert")
-    
-    # Gabungkan groups dengan labels
-    if not groups_df.empty:
-        # Hitung jumlah triase per grup
-        if not labels_df.empty:
-            labels_count = labels_df.groupby("group_id").size().reset_index(name="labeled_count")
-            groups_df = groups_df.merge(labels_count, left_on="id", right_on="group_id", how="left")
-            groups_df["labeled_count"] = groups_df["labeled_count"].fillna(0).astype(int)
-        
-        # Urutkan berdasarkan severity hasil LLM
-        if "severity" in groups_df.columns:
-            severity_order = ["info", "low", "medium", "high", "critical"]
-            groups_df["severity_order"] = groups_df["severity"].map(
-                {s: i for i, s in enumerate(severity_order)}
-            )
-            groups_df = groups_df.sort_values("severity_order")
-        
-        # Tampilkan tabel grup
-        for _, row in groups_df.iterrows():
-            with st.expander(
-                f"Grup {row['id']} - {row.get('signature', 'N/A')[:50]}... "
-                f"({row.get('alert_count', 0)} alert)"
-            ):
-                col1, col2 = st.columns([2, 1])
-                
-                with col1:
-                    st.write(f"**Signature:** {row.get('signature', 'N/A')}")
-                    st.write(f"**Source IP:** {row.get('src_ip', 'N/A')}")
-                    st.write(f"**Destination IP:** {row.get('dst_ip', 'N/A')}")
-                    st.write(f"**Port Tujuan:** {row.get('dst_ports', [])}")
-                    st.write(f"**Severity LLM:** {row.get('severity', 'N/A')}")
-                    st.write(f"**Attack Type:** {row.get('gt_attack_type', 'N/A')}")
-                    st.write(f"**Labeled:** {row.get('labeled_count', 0)} grup")
-                
-                with col2:
-                    # Tombol triase
-                    if st.button(f"Triase Grup {row['id']}", key=f"triase_{row['id']}"):
-                        st.info("Fitur triase akan diimplementasikan")
-                    
-                    # Tombol detail
-                    if st.button(f"Detail Grup {row['id']}", key=f"detail_{row['id']}"):
-                        st.session_state["selected_group_id"] = row["id"]
-                        st.rerun()
-
-
-def page_detail_grup(alerts_df, groups_df, labels_df):
-    """Halaman Detail Grup."""
-    st.title("📝 Detail Grup")
-    
-    if "selected_group_id" not in st.session_state:
-        st.info("Pilih grup dari halaman Antrean Alert")
-        return
-    
-    group_id = st.session_state["selected_group_id"]
-    
-    # Ambil data grup
-    conn = sqlite3.connect(settings.DB_PATH)
-    group_df = pd.read_sql_query(f"SELECT * FROM alert_groups WHERE id = {group_id}", conn)
-    alerts_in_group = pd.read_sql_query(
-        f"SELECT * FROM alerts WHERE group_id = {group_id}", conn
+    st.title("🛡️ SOC Assistant")
+    st.caption(
+        "Triase alert Suricata berbasis LLM lokal (Ollama) — "
+        f"model `{settings.OLLAMA_MODEL}`, prompt `{settings.PROMPT_VERSION}`"
     )
-    labels_in_group = pd.read_sql_query(
-        f"SELECT * FROM labels WHERE group_id = {group_id}", conn
-    )
-    triage_in_group = pd.read_sql_query(
-        f"SELECT * FROM triage_results WHERE group_id = {group_id}", conn
-    )
-    conn.close()
-    
-    if group_df.empty:
-        st.error("Grup tidak ditemukan")
-        return
-    
-    group = group_df.iloc[0]
-    
-    st.header("Informasi Grup")
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.metric("ID Grup", group["id"])
-    with col2:
-        st.metric("Jumlah Alert", group["alert_count"])
-    with col3:
-        st.metric("Source IP", group["src_ip"])
-    
-    st.subheader("Alert Anggota")
-    if not alerts_in_group.empty:
-        st.dataframe(alerts_in_group[["event_id", "signature", "ts", "src_ip", "dst_ip", "payload_excerpt"]])
-    
-    st.subheader("Label Ground Truth")
-    if not labels_in_group.empty:
-        st.write(f"**Attack Type:** {labels_in_group.iloc[0]['gt_attack_type']}")
-        st.write(f"**Severity:** {labels_in_group.iloc[0]['gt_severity']}")
-        st.write(f"**Label Source:** {labels_in_group.iloc[0]['label_source']}")
-        if labels_in_group.iloc[0]["notes"]:
-            st.write(f"**Catatan:** {labels_in_group.iloc[0]['notes']}")
-    
-    st.subheader("Hasil Triase")
-    if not triage_in_group.empty:
-        st.write(f"**Verdict:** {triage_in_group.iloc[0]['verdict']}")
-        st.write(f"**Severity:** {triage_in_group.iloc[0]['severity']}")
-        st.write(f"**Attack Category:** {triage_in_group.iloc[0]['attack_category']}")
-        st.write(f"**Confidence:** {triage_in_group.iloc[0]['confidence']}")
-    else:
-        st.info("Belum ada hasil triase untuk grup ini")
-    
-    # Form feedback
-    st.subheader("Umpan Balik Analis")
-    with st.form("feedback_form"):
-        col1, col2 = st.columns(2)
-        with col1:
-            is_correct = st.radio("Apakah triase benar?", ["Ya", "Tidak"])
-        with col2:
-            correct_severity = st.selectbox(
-                "Severity yang benar",
-                ["info", "low", "medium", "high", "critical"],
-            )
-        comment = st.text_area("Komentar")
-        submitted = st.form_submit_button("Simpan Umpan Balik")
-        
-        if submitted:
-            st.success("Umpan balik berhasil disimpan!")
-            st.session_state["selected_group_id"] = None
-            st.rerun()
 
-
-def page_evaluasi(alerts_df, groups_df, labels_df, eval_df, triage_df):
-    """Halaman Evaluasi."""
-    st.title("📊 Evaluasi")
-    
-    st.subheader("Metrik Utama")
-    
-    # Hitung metrik sederhana
-    if not labels_df.empty:
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            st.metric("Total Grup", len(labels_df))
-        with col2:
-            attack_count = (labels_df["gt_is_attack"] == 1).sum()
-            st.metric("Grup Serangan", attack_count)
-        with col3:
-            benign_count = (labels_df["gt_is_attack"] == 0).sum()
-            st.metric("Grup Benign", benign_count)
-    
-    # Distribusi attack type
-    if "gt_attack_type" in labels_df.columns:
-        st.subheader("Distribusi Attack Type")
-        fig = px.pie(
-            labels_df,
-            names="gt_attack_type",
-            title="Distribusi Jenis Serangan",
-            hole=0.3,
-        )
-        st.plotly_chart(fig, use_container_width=True)
-    
-    # Distribusi severity
-    if "gt_severity" in labels_df.columns:
-        st.subheader("Distribusi Severity")
-        fig = px.pie(
-            labels_df,
-            names="gt_severity",
-            title="Distribusi Severity",
-            hole=0.3,
-        )
-        st.plotly_chart(fig, use_container_width=True)
-    
-    # Metrik triase jika ada data
-    if not triage_df.empty:
-        st.subheader("Metrik Triase")
-        
-        col1, col2 = st.columns(2)
-        with col1:
-            # Akurasi verdict
-            if "verdict" in triage_df.columns and "gt_is_attack" in labels_df.columns:
-                accurate = (triage_df["verdict"] == "true_positive") == (labels_df["gt_is_attack"] == 1).values
-                accuracy = accurate.sum() / len(accurate) if len(accurate) > 0 else 0
-                st.metric("Akurasi Verdict", f"{accuracy:.1%}")
-        
-        with col2:
-            # Confusion matrix sederhana
-            if "verdict" in triage_df.columns and "severity" in triage_df.columns:
-                fig = px.histogram(
-                    triage_df,
-                    x="severity",
-                    color="verdict",
-                    title="Distribusi Verdict vs Severity",
-                )
-                st.plotly_chart(fig, use_container_width=True)
-
-
-def page_replay():
-    """Halaman Replay."""
-    st.title("▶️ Replay Demo")
-    
-    st.info(
-        "Fitur replay untuk memutar sample EVE seolah live. "
-        "Pilih file sample dari data/samples/"
-    )
-    
-    # File uploader untuk sample EVE
-    uploaded_file = st.file_uploader("Upload file EVE JSON", type=["json"])
-    
-    if uploaded_file:
-        try:
-            data = json.load(uploaded_file)
-            st.success(f"Berhasil memuat {len(data)} event")
-            
-            # Tampilkan beberapa event
-            for i, event in enumerate(data[:5]):
-                with st.expander(f"Event {i+1}"):
-                    st.json(event, expanded=False)
-        except Exception as e:
-            st.error(f"Error memuat file: {e}")
-
-
-def main():
-    """Main dashboard application."""
-    init_page()
-    
-    st.sidebar.title("Navigasi")
-    page = st.sidebar.radio(
-        "Pilih Halaman",
-        ["Antrean Alert", "Detail Grup", "Evaluasi", "Replay"],
-    )
-    
-    # Load data
-    alerts_df, groups_df, labels_df, eval_df, triage_df = load_data()
-    
-    # Render halaman sesuai pilihan
-    if page == "Antrean Alert":
-        page_antrean_alert(alerts_df, groups_df, labels_df)
-    elif page == "Detail Grup":
-        page_detail_grup(alerts_df, groups_df, labels_df)
-    elif page == "Evaluasi":
-        page_evaluasi(alerts_df, groups_df, labels_df, eval_df, triage_df)
-    elif page == "Replay":
-        page_replay()
+    conn = get_db()
+    try:
+        tabs = st.tabs(["Ringkasan", "Grup & Triase", "Evaluasi", "Replay / Ingest"])
+        with tabs[0]:
+            page_overview(conn)
+        with tabs[1]:
+            page_groups(conn)
+        with tabs[2]:
+            page_evaluation(conn)
+        with tabs[3]:
+            page_replay(conn)
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

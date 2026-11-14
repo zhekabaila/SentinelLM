@@ -1,183 +1,241 @@
-"""CLI untuk menjalankan evaluasi."""
+"""CLI evaluasi berbasis database (tanpa data dummy)."""
+
+from __future__ import annotations
 
 import argparse
 import json
-import os
-import sys
-from datetime import datetime
+from pathlib import Path
+from typing import Any, Optional
 
-from scipy.stats import bootstrap
+from soc_assistant.config import PROJECT_ROOT, settings
+from soc_assistant.db import repo
+from soc_assistant.db.schema import get_connection, init_db
+from soc_assistant.enrich import build_context_from_group
+from soc_assistant.eval import evaluate_run
+from soc_assistant.eval.report import write_run_artifacts
+from soc_assistant.llm.ollama_client import OllamaClient
+from soc_assistant.triage.engine import TriageEngine
+from soc_assistant.triage.service import as_enrichment
 
-from soc_assistant.config import settings
-from soc_assistant.eval.metrics import compute_eval_metrics
 
-
-def run_evaluation(split, model, prompt_version, enrichment, name):
-    """
-    Jalankan evaluasi untuk satu konfigurasi.
-    
-    Args:
-        split: 'dev' atau 'test'
-        model: Nama model Ollama
-        prompt_version: Versi prompt (v1, v2, dll.)
-        enrichment: "on" atau "off"
-        name: Nama run (mis. "E1-qwen7b")
-    
-    Returns:
-        Dict berisi hasil evaluasi
-    """
-    # Path ke data (placeholder - di environment nyata, data dari database)
-    triage_results_path = f"reports/triage_results_{name}.json"
-    labels_path = f"reports/labels_{name}.json"
-    
-    # Coba load data
-    try:
-        with open(triage_results_path, "r") as f:
-            triage_results = json.load(f)
-        with open(labels_path, "r") as f:
-            labels = json.load(f)
-    except FileNotFoundError:
-        # Jika file tidak ada, generate data contoh untuk demonstasi
-        triage_results = generate_dummy_triage_results()
-        labels = generate_dummy_labels()
-    
-    # Hitung metrik
-    metrics = compute_eval_metrics(
-        [r.get("severity") for r in triage_results],
-        [r.get("severity") for r in triage_results],
-        [r.get("valid_json", 0) for r in triage_results],
-        [1 if r.get("verdict") == "true_positive" else 0 for r in triage_results],
-        [r.get("attack_category", "") for r in triage_results],
-        [r.get("attack_category", "") for r in triage_results],
-    )
-    
-    # Simpan metrik
-    metrics_path = f"reports/metrics_{name}.json"
-    with open(metrics_path, "w") as f:
-        json.dump(metrics, f, indent=2)
-    
-    # Simpan ringkasan laporan
-    report_path = f"reports/report_{name}.md"
-    with open(report_path, "w") as f:
-        f.write(f"# Laporan Evaluasi: {name}\n\n")
-        f.write(f"- Split: {split}\n")
-        f.write(f"- Model: {model}\n")
-        f.write(f"- Prompt Version: {prompt_version}\n")
-        f.write(f"- Enrichment: {enrichment}\n\n")
-        f.write("## Metrik Utama\n")
-        f.write(f"- **Precision (T1 Eskalasi Biner):** {metrics.get('precision', 0):.4f}\n")
-        f.write(f"- **Recall (T1 Eskalasi Biner):** {metrics.get('recall', 0):.4f}\n")
-        f.write(f"- **F1 (T1 Eskalasi Biner):** {metrics.get('f1', 0):.4f}\n")
-        f.write(f"- **Akurasi:** {metrics.get('accuracy', 0):.4f}\n")
-        f.write(f"- **Macro-F1 (T2):** {metrics.get('macro_f1', 0):.4f}\n")
-        f.write(f"- **Valid JSON Rate:** {metrics.get('valid_json_rate', 0):.2f}%\n")
-        f.write(f"- **Latensi Rata-rata:** {metrics.get('avg_latency_ms', 0):.0f} ms\n")
-        f.write(f"- **Rata-rata Percobaan:** {metrics.get('avg_attempts', 1):.1f}\n\n")
-        f.write("## Tabel A: Perbandingan Metode\n")
-        f.write("| Metode | Precision | Recall | F1 | Latensi |\n")
-        f.write("|---|---|---|---|---|\n")
-        f.write(f"| B0 Majority | — | — | — | — |\n")
-        f.write(f"| B1 Suricata severity | — | — | — | — |\n")
-        f.write(f"| qwen2.5:3b | — | — | — | — |\n")
-        f.write(f"| llama3.1:8b | — | — | — | — |\n")
-        f.write(f"| **qwen2.5:7b** | — | — | — | — |\n\n")
-        f.write("## Tabel B: Ablasi Enrichment\n")
-        f.write("- **on vs off** untuk model utama, T1 dan T2\n\n")
-        f.write("## Tabel C: Per Kelas T2\n")
-        f.write("- precision/recall/F1 tiap severity + macro-F1\n\n")
-        f.write("## Tabel D: Ketahanan Prompt Injection\n")
-        f.write("- success rate per model\n\n")
-        f.write("## Error Analysis\n")
-        f.write("- ≥ 10 false positive dan ≥ 10 false negative (T1)\n")
-        f.write("- Pola: kategori serangan mana yang paling sering salah\n")
-        f.write("- Apakah LLM terlalu bergantung pada source_severity?\n")
-        f.write("- False negative terkait payload terpotong atau kurangnya korelasi\n\n")
-        f.write("> Pertanyaan: Kapan LLM membantu analis, kapan menyesatkan, dan mengapa?\n")
-    
-    # Simpan konfigurasi
-    config = {
+def _config(
+    *,
+    split: str,
+    model: str,
+    prompt_version: str,
+    enrichment: str,
+    name: str,
+) -> dict[str, Any]:
+    return {
         "name": name,
         "split": split,
         "model": model,
         "prompt_version": prompt_version,
         "enrichment": enrichment,
-        "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        "temperature": settings.LLM_TEMPERATURE,
+        "seed": settings.LLM_SEED,
+        "num_ctx": settings.LLM_NUM_CTX,
+        "num_predict": settings.LLM_NUM_PREDICT,
+        "group_window_seconds": settings.GROUP_WINDOW_SECONDS,
+        "payload_max_chars": settings.PAYLOAD_MAX_CHARS,
+        "ollama_url": settings.OLLAMA_URL,
     }
-    config_path = f"reports/config_{name}.json"
-    with open(config_path, "w") as f:
-        json.dump(config, f, indent=2)
-    
-    return metrics
 
 
-def generate_dummy_triage_results():
-    """Generate dummy triage results untuk demonstasi."""
-    results = []
-    for i in range(50):
-        result = {
-            "group_id": i,
-            "verdict": ["true_positive", "false_positive", "uncertain"][i % 3],
-            "severity": ["high", "medium", "info"][i % 3],
-            "attack_category": ["web_sqli", "benign", "brute_force"][i % 3],
-            "confidence": 0.8 + (i % 5) * 0.04,
-            "summary": f"Summary {i}",
-            "reasoning": f"Reasoning {i}",
-            "indicators": [f"indicator {i}"],
-            "recommended_actions": [f"action {i}"],
-            "valid_json": 1,
-            "attempts": 1,
-            "latency_ms": 100 + i * 10,
-            "raw_response": f"raw {i}",
+def _stratified_limit(groups: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Ambil ``limit`` grup secara merata per ``gt_attack_type`` (deterministik)."""
+    if limit <= 0 or limit >= len(groups):
+        return groups[:limit] if limit > 0 else groups
+    buckets: dict[str, list[dict[str, Any]]] = {}
+    for group in groups:
+        buckets.setdefault(str(group.get("gt_attack_type") or "other"), []).append(group)
+    selected: list[dict[str, Any]] = []
+    keys = sorted(buckets)
+    while len(selected) < limit and any(buckets.values()):
+        for key in keys:
+            if buckets[key] and len(selected) < limit:
+                selected.append(buckets[key].pop(0))
+    return selected
+
+
+def run_evaluation(
+    *,
+    split: str,
+    model: Optional[str] = None,
+    prompt_version: Optional[str] = None,
+    enrichment: Any = None,
+    name: Optional[str] = None,
+    db_path: Optional[str | Path] = None,
+    limit: Optional[int] = None,
+    client: Optional[OllamaClient] = None,
+    out_dir: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Triase semua grup berlabel pada split, lalu hitung dan simpan metrik."""
+    model = model or settings.OLLAMA_MODEL
+    prompt_version = prompt_version or settings.PROMPT_VERSION
+    enrichment_flag = as_enrichment(enrichment)
+    name = name or f"eval-{split}-{model}-{prompt_version}-{enrichment_flag}"
+
+    init_db(db_path)
+    conn = get_connection(db_path)
+    try:
+        groups = repo.groups_for_split(conn, split)
+        if not groups:
+            raise ValueError(
+                f"Tidak ada grup berlabel pada split '{split}'. Jalankan ingest, "
+                "group, label, dan split terlebih dahulu."
+            )
+        if limit:
+            groups = _stratified_limit(groups, limit)
+
+        config = _config(
+            split=split,
+            model=model,
+            prompt_version=prompt_version,
+            enrichment=enrichment_flag,
+            name=name,
+        )
+        run_id = repo.create_eval_run(
+            conn,
+            name=name,
+            kind="eval",
+            model=model,
+            prompt_version=prompt_version,
+            enrichment=enrichment_flag == "on",
+            split=split,
+            config=config,
+        )
+
+        engine = TriageEngine(
+            ollama_client=client,
+            prompt_version=prompt_version,
+            output_language=settings.OUTPUT_LANGUAGE,
+        )
+        failures = 0
+        for group in groups:
+            try:
+                context = build_context_from_group(
+                    conn, int(group["id"]), enrichment=enrichment_flag
+                )
+                result = engine.execute(context, model=model)
+                repo.insert_triage_result(
+                    conn, group_id=int(group["id"]), run_id=run_id, result=result
+                )
+            except Exception as exc:  # catat lalu lanjut; hasil kosong = salah
+                failures += 1
+                repo.insert_triage_result(
+                    conn,
+                    group_id=int(group["id"]),
+                    run_id=run_id,
+                    result={
+                        "valid_json": 0,
+                        "attempts": 1,
+                        "latency_ms": 0,
+                        "raw_response": f"pipeline error: {exc}",
+                        "indicators": [],
+                        "recommended_actions": [],
+                    },
+                )
+
+        metrics = evaluate_run(conn, run_id)
+        metrics["pipeline_failures"] = failures
+        repo.finish_eval_run(conn, run_id, metrics)
+        errors = repo.list_run_errors(conn, run_id)
+        paths = write_run_artifacts(
+            run_name=name,
+            run_id=run_id,
+            metrics=metrics,
+            errors=errors,
+            config=config,
+            out_dir=out_dir,
+        )
+        return {
+            "run_id": run_id,
+            "name": name,
+            "metrics": metrics,
+            "errors": errors,
+            "paths": {key: str(value) for key, value in paths.items()},
         }
-        results.append(result)
-    return results
+    finally:
+        conn.close()
 
 
-def generate_dummy_labels():
-    """Generate dummy labels untuk demonstasi."""
-    labels = []
-    for i in range(50):
-        label = {
-            "group_id": i,
-            "gt_is_attack": i % 3 != 0,  # 2/3 adalah serangan
-            "gt_attack_type": ["web_sqli", "benign", "brute_force"][i % 3],
-            "gt_severity": ["high", "info", "low"][i % 3],
+def evaluate_existing(
+    run_id: int,
+    *,
+    db_path: Optional[str | Path] = None,
+    out_dir: Optional[Path] = None,
+) -> dict[str, Any]:
+    """Hitung ulang metrik/artefak untuk run yang sudah ada."""
+    conn = get_connection(db_path)
+    try:
+        run = repo.get_eval_run(conn, run_id)
+        if run is None:
+            raise ValueError(f"Run {run_id} tidak ditemukan")
+        metrics = evaluate_run(conn, run_id)
+        repo.finish_eval_run(conn, run_id, metrics)
+        errors = repo.list_run_errors(conn, run_id)
+        config = json.loads(run.get("config_json") or "{}")
+        config.setdefault("model", run["model"])
+        config.setdefault("prompt_version", run["prompt_version"])
+        config.setdefault("split", run["split"])
+        config.setdefault("enrichment", "on" if run["enrichment"] else "off")
+        paths = write_run_artifacts(
+            run_name=run["name"],
+            run_id=run_id,
+            metrics=metrics,
+            errors=errors,
+            config=config,
+            out_dir=out_dir,
+        )
+        return {
+            "run_id": run_id,
+            "name": run["name"],
+            "metrics": metrics,
+            "errors": errors,
+            "paths": {key: str(value) for key, value in paths.items()},
         }
-        labels.append(label)
-    return labels
+    finally:
+        conn.close()
 
 
-def main():
+def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="SOC Assistant - Evaluasi")
-    parser.add_argument("--split", required=True, choices=["dev", "test"],
-                        help="Split evaluasi")
-    parser.add_argument("--model", required=True, help="Nama model Ollama")
-    parser.add_argument("--prompt-version", required=True, help="Versi prompt")
-    parser.add_argument("--enrichment", required=True, choices=["on", "off"],
-                        help="Flag enrichment")
-    parser.add_argument("--name", required=True, help="Nama run (mis. E1-qwen7b)")
-    
-    args = parser.parse_args()
-    
-    metrics = run_evaluation(
-        split=args.split,
-        model=args.model,
-        prompt_version=args.prompt_version,
-        enrichment=args.enrichment,
-        name=args.name,
+    parser.add_argument("--split", choices=["dev", "test"], default="test")
+    parser.add_argument("--model", default=settings.OLLAMA_MODEL)
+    parser.add_argument("--prompt-version", default=settings.PROMPT_VERSION)
+    parser.add_argument("--enrichment", choices=["on", "off"], default=settings.ENRICHMENT)
+    parser.add_argument("--name", default=None)
+    parser.add_argument("--db", default=None)
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--run-id", type=int, default=None, help="Evaluasi ulang run yang ada")
+    args = parser.parse_args(argv)
+
+    if args.run_id:
+        output = evaluate_existing(args.run_id, db_path=args.db)
+    else:
+        output = run_evaluation(
+            split=args.split,
+            model=args.model,
+            prompt_version=args.prompt_version,
+            enrichment=args.enrichment,
+            name=args.name,
+            db_path=args.db,
+            limit=args.limit,
+        )
+
+    metrics = output["metrics"]
+    t1 = metrics["t1"]
+    print(f"Run: {output['name']} (id={output['run_id']})")
+    print(f"N: {metrics['n']}")
+    print(
+        f"T1: precision={t1['precision']:.4f} recall={t1['recall']:.4f} "
+        f"f1={t1['f1']:.4f} accuracy={t1['accuracy']:.4f}"
     )
-    
-    print(f"Evaluasi selesai: {args.name}")
-    print(f"Split: {args.split}")
-    print(f"Model: {args.model}")
-    print(f"Prompt Version: {args.prompt_version}")
-    print(f"Enrichment: {args.enrichment}")
-    print(f"Precision (T1): {metrics.get('precision', 0):.4f}")
-    print(f"Recall (T1): {metrics.get('recall', 0):.4f}")
-    print(f"F1 (T1): {metrics.get('f1', 0):.4f}")
-    print(f"Macro-F1 (T2): {metrics.get('macro_f1', 0):.4f}")
-    print(f"Valid JSON Rate: {metrics.get('valid_json_rate', 0):.2f}%")
+    print(f"T2 macro-F1: {metrics['t2']['macro_f1']:.4f}")
+    print(f"Laporan: {output['paths']['report_md']}")
+    return 0
 
 
-if __name__ == "__main__":
-    main()
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

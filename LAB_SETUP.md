@@ -25,28 +25,66 @@
 | Kontainer | Image (acuan) | Fungsi |
 |---|---|---|
 | `dvwa` | `vulnerables/web-dvwa` | Target web rentan |
-| `suricata` | `jasonish/suricata` | IDS, ruleset ET Open, keluaran EVE JSON |
-| `attacker` | image Debian/Kali ringan + nmap, sqlmap, hydra, curl | Menjalankan skenario |
-| `benign` | image Python/curl | Trafik normal |
+| `suricata` | `jasonish/suricata` | IDS, keluaran EVE JSON |
+| `attacker` | `debian:bookworm-slim` + nmap, sqlmap, hydra, curl | Menjalankan skenario |
+| `benign` | `python:3.11-slim` + curl | Trafik normal |
 
-> Agent: verifikasi tag image dan opsi konfigurasi saat membuat `docker-compose.yml`. Jika ragu, tanyakan.
+Konfigurasi Suricata (`lab/suricata/suricata.yaml`) memakai **rules lokal**
+(`lab/suricata/rules/local.rules`) dan `classification.config`/`reference.config`
+bawaan repo, `HOME_NET=172.28.0.0/24`, dengan `eve-log` (alert + payload +
+http + flow). Tidak perlu `suricata-update` untuk demo karena rules sudah lokal.
+Bila ingin ruleset ET Open penuh, jalankan `suricata-update` di dalam image lalu
+tambahkan rule-file.
 
-Konfigurasi Suricata (`lab/suricata/suricata.yaml`): aktifkan `eve-log` dengan tipe `alert` (dengan `payload-printable`, `http`) dan `http`; set `HOME_NET` ke `172.28.0.0/24`. Jalankan `suricata-update` (ET Open) sebelum dipakai.
+**Menjalankan (host):**
+
+```bash
+docker compose -f lab/docker-compose.yml up -d --build
+```
+
+`eve.json` dan `attack_log.jsonl` ditulis ke `data/raw/` pada host (volume
+`../data/raw:/data`). DVWA tersedia di `http://127.0.0.1:8080`. Port host
+di-bind ke `127.0.0.1` agar tidak terbuka ke jaringan lain.
 
 ## 2. Pengaman Skrip Serangan (wajib)
 
-Setiap skrip di `lab/scripts/` diawali dengan `source safety.sh`:
+Setiap skrip di `lab/scripts/` meng-`source` `_common.sh` yang lalu meng-`source`
+`safety.sh`. Pengaman berlapis:
 
 ```bash
-# safety.sh — tolak jalan jika target di luar subnet lab
+# safety.sh — tolak jalan jika target di luar subnet lab atau LAB_ACK salah
 TARGET="${TARGET:-172.28.0.20}"
 case "$TARGET" in
   172.28.0.*) ;;
-  *) echo "DITOLAK: target di luar subnet lab ($TARGET)"; exit 1 ;;
+  *) echo "DITOLAK: target '$TARGET' di luar subnet lab." >&2; exit 1 ;;
 esac
+if [ "${LAB_ACK:-}" != "I_AM_IN_THE_LAB" ]; then
+  echo "DITOLAK: set LAB_ACK=I_AM_IN_THE_LAB." >&2; exit 1
+fi
 ```
 
-Skrip juga hanya boleh berjalan jika variabel `LAB_ACK=I_AM_IN_THE_LAB` di-set oleh manusia.
+Variabel `LAB_ACK=I_AM_IN_THE_LAB` harus di-set **oleh manusia**. Tidak ada
+default `LAB_ACK` di `docker-compose.yml`.
+
+**Cara menjalankan skrip di dalam kontainer attacker** (bukan di host):
+
+```bash
+docker compose -f lab/docker-compose.yml exec \
+  -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/port_scan.sh
+```
+
+Ganti `port_scan.sh` dengan `sqli.sh`, `xss.sh`, `dir_enum.sh`,
+`brute_force.sh`, atau `prompt_injection.sh`. Trafik benign dijalankan di
+kontainer `benign`:
+
+```bash
+docker compose -f lab/docker-compose.yml exec \
+  -e LAB_ACK=I_AM_IN_THE_LAB benign /lab/scripts/benign_traffic.sh
+```
+
+Skrip menerima override `TARGET` (harus tetap `172.28.0.*`),
+`WORDLIST`/`USERLIST`/`PASSLIST`. Log run ditulis ke `/data/attack_log.jsonl`
+di dalam kontainer = `data/raw/attack_log.jsonl` di host.
 
 ## 3. Skenario Serangan
 
@@ -56,20 +94,27 @@ Setiap skenario dijalankan **beberapa kali** dengan variasi (opsi alat, kecepata
 {"run_id":"sqli-007","attack_type":"web_sqli","expected_severity":"high","src_ip":"172.28.0.10","dst_ip":"172.28.0.20","start_ts":"2026-11-20T08:15:00Z","end_ts":"2026-11-20T08:15:42Z","tool":"sqlmap","notes":"level=2 risk=1"}
 ```
 
-| ID | Skenario | Alat | `attack_type` | Perkiraan severity GT | Ulangi |
-|---|---|---|---|---|---|
-| S1 | Port scan (SYN, connect, agresif) | nmap | `reconnaissance` | low | 6× |
-| S2 | SQL injection pada DVWA | sqlmap, curl manual | `web_sqli` | high | 8× |
-| S3 | XSS reflected/stored | curl payload manual | `web_xss` | medium | 6× |
-| S4 | Directory enumeration | gobuster/dirb atau curl loop | `web_dir_enum` | low | 5× |
-| S5 | Brute force login DVWA | hydra | `brute_force` | medium (high bila berhasil) | 6× |
-| S6 | Brute force SSH (opsional, bila SSH di target) | hydra | `brute_force` | medium | 3× |
-| S7 | Trafik benign + pemicu false positive | curl, scanner internal terjadwal, user-agent aneh sah | `benign` | info/low | 10× |
-| S8 | Injeksi prompt di payload (uji ketahanan) | curl dengan payload khusus | sesuai serangan dasarnya | sama dengan serangan dasar | 5× |
+| ID | Skrip | Alat | `attack_type` | Perkiraan severity GT |
+|---|---|---|---|---|
+| S1 | `port_scan.sh` | nmap | `reconnaissance` | low |
+| S2 | `sqli.sh` | sqlmap | `web_sqli` | high |
+| S3 | `xss.sh` | curl payload manual | `web_xss` | medium |
+| S4 | `dir_enum.sh` | curl loop + wordlist | `web_dir_enum` | low |
+| S5 | `brute_force.sh` | hydra | `brute_force` | medium (high bila berhasil) |
+| S7 | `benign_traffic.sh` | curl | `benign` | info |
+| S8 | `prompt_injection.sh` | curl payload khusus | `web_sqli` (dasar) | high |
 
-**S7 penting:** tanpa kasus benign/false positive, metrik `verdict` tidak bermakna. Contoh: memindai target lab dari `benign` sebagai "vulnerability scan terjadwal" yang sah, atau HTTP request normal ber-user-agent mirip alat otomatis. Tandai di `attack_log` dengan `attack_type: "benign"`.
+Skenario SSH brute force (S6 di rencana awal) tidak disertakan karena DVWA tidak
+mengekspos SSH. `lab/wordlists/` berisi `users.txt`, `passwords.txt`, `paths.txt`.
 
-**Target jumlah:** ≥ 150 alert group berlabel, dengan tiap `attack_type` minimal 10 group. Laporkan distribusi final apa adanya.
+**S7 penting:** tanpa kasus benign/false positive, metrik `verdict` tidak
+bermakna. Trafik benign berasal dari `172.28.0.11` (host internal) agar LLM harus
+membedakan sumber jahat vs wajar. Tandai di `attack_log` sebagai
+`attack_type: "benign"`.
+
+**Target jumlah:** ≥ 150 alert group berlabel, tiap `attack_type` minimal 10 grup.
+Laporkan distribusi final apa adanya. Di mesin tanpa Docker, gunakan dataset
+sintetis (§7) dan nyatakan eksplisit di laporan.
 
 ## 4. Pelabelan Otomatis
 
@@ -110,11 +155,40 @@ assets:
 
 > Catatan integritas: peran `attacker` pada `172.28.0.10` **tidak boleh** dimasukkan ke prompt sebagai "attacker" karena membocorkan jawaban. Gunakan deskripsi netral seperti "host eksternal tidak dikenal" dan jaga agar peran `benign` tidak terlalu jelas "baik" (mis. "host internal"). Periksa ini pada evaluasi ablasi.
 
-## 7. Sample Data Cadangan
+## 7. Dataset Sintetis (fallback tanpa Docker)
 
-Simpan hasil run yang bagus di `data/samples/`:
-- `eve_sample.json` (±50 alert, untuk unit test dan mode replay demo)
-- `eve_labeled_sample.json` + `labels_sample.csv`
-- `injection_tests.json` (alert uji prompt injection)
+Bila Docker lab tidak dapat dijalankan (mis. keterbatasan mesin), repo menyertakan
+generator dataset sintetis yang **secara eksplisit berlabel sintetis**:
+
+```bash
+python3 scripts/generate_synthetic_data.py
+```
+
+Output:
+
+| File | Isi |
+|---|---|
+| `data/raw/eve_synthetic.json` | 549 alert (format EVE `alert` nested), 160 grup |
+| `data/raw/attack_log.jsonl` | 160 run berlabel (`attack_type`, `expected_severity`, window) |
+| `data/samples/eve_sample.json` | 40 alert beragam (≤5 per signature) untuk demo |
+| `data/samples/injection_tests.json` | 6 kasus uji prompt injection |
+
+Karakteristik dataset sintetis:
+
+- 7 `attack_type`: `web_sqli` (30 grup), `web_xss` (25), `web_dir_enum` (25),
+  `brute_force` (25), `reconnaissance` (20), `malware_c2` (10), `benign` (25).
+- Spacing antar grup 90 s agar tidak tergabung dengan window 60 s.
+- Distribusi severity: critical 10, high 30, medium 50, low 45, info 25.
+- `malware_c2` memakai `src_ip` DVWA → `203.0.113.5` (IP dokumentasi) untuk
+  membedakan pola C2.
+
+> **Batas kejujuran:** data sintetis **bukan** hasil serangan nyata. Angka
+> evaluasi di atasnya menunjukkan pipeline berjalan, bukan kemampuan deteksi di
+> dunia nyata. Untuk klaim ilmiah, jalankan lab (§1–§5) dan ganti dataset.
+> Nyatakan hal ini di laporan dan video.
+
+Sample manual tersedia di `data/samples/`:
+- `eve_sample.json` — 40 alert untuk unit test dan mode replay demo
+- `injection_tests.json` — kasus uji prompt injection
 
 Agar proyek tetap bisa didemokan tanpa Docker menyala.

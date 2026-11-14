@@ -1,145 +1,196 @@
-"""Grouping module - Mengelompokkan alert berdasarkan kunci grup.
+"""Grouping alert menjadi unit triase berdasarkan kunci dan jendela waktu.
 
-Kunci grup: (signature_id, src_ip, dst_ip).
-Jendela: alert dengan kunci sama dan jarak antar alert ≤ GROUP_WINDOW_SECONDS
-(default 60) masuk grup yang sama.
-
-Simpan: count, first_ts, last_ts, dst_ports (set), representative_alert_id (alert pertama).
+Kunci: ``(signature_id, src_ip, dst_ip)``.
+Jendela: alert dengan kunci sama dan gap ke alert terakhir di grup
+``<= GROUP_WINDOW_SECONDS`` masuk grup yang sama; gap lebih besar memulai
+grup baru.
 """
+
+from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
+from typing import Any, Iterable, Optional, Sequence
 
 from soc_assistant.config import settings
 
-GROUP_WINDOW_SECONDS = getattr(settings, 'GROUP_WINDOW_SECONDS', 60)
 
-
-def grouping_alerts(alerts_data):
-    """Mengelompokkan alert berdasarkan kunci grup.
-
-    Args:
-        alerts_data: List of normalized alert dictionaries dari normalize module.
-
-    Returns:
-        Dict berisi:
-        - groups: Dict group_key -> group info dict
-    """
-    # Kelompokkan berdasarkan kunci (signature_id, src_ip, dst_ip)
-    groups = defaultdict(lambda: {
-        "count": 0,
-        "first_ts": None,
-        "last_ts": None,
-        "dst_ports": set(),
-        "representative_alert_id": None,
-        "signatures": set(),
-    })
-
-    for alert in alerts_data:
-        key = (alert.get("signature_id"), alert.get("src_ip"), alert.get("dst_ip"))
-        group = groups[key]
-
-        # Update count
-        group["count"] += 1
-
-        # Update first_ts dan last_ts
-        ts_str = alert.get("ts", "")
-        try:
-            ts_dt = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
-            if group["first_ts"] is None or ts_dt < group["first_ts"]:
-                group["first_ts"] = ts_dt
-            if group["last_ts"] is None or ts_dt > group["last_ts"]:
-                group["last_ts"] = ts_dt
-        except (ValueError, AttributeError):
-            pass
-
-        # Update dst_ports (set)
-        dst_port = alert.get("dst_port")
-        if dst_port is not None:
-            group["dst_ports"].add(dst_port)
-
-        # Update representative_alert_id (alert pertama yang masuk)
-        if group["representative_alert_id"] is None:
-            group["representative_alert_id"] = alert.get("event_id")
-
-        # Tambah signature ke set
-        sig_id = alert.get("signature_id")
-        if sig_id is not None:
-            group["signatures"].add(sig_id)
-
-    # Konversi ke output format
-    result = {}
-    for key, group in groups.items():
-        # Konversi dst_ports set ke JSON-serializable list
-        dst_ports_list = sorted(list(group["dst_ports"]))
-
-        # Konversi datetime ke ISO8601 string
-        first_ts_str = group["first_ts"].strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z" if group["first_ts"] else None
-        last_ts_str = group["last_ts"].strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z" if group["last_ts"] else None
-
-        result[key] = {
-            "count": group["count"],
-            "first_ts": first_ts_str,
-            "last_ts": last_ts_str,
-            "dst_ports": dst_ports_list,
-            "representative_alert_id": group["representative_alert_id"],
-            "signatures": sorted(list(group["signatures"])),
-            "src_ip": key[1] if len(key) > 1 else "",
-            "dst_ip": key[2] if len(key) > 2 else "",
-            "signature_id": key[0],
-        }
-
-    return result
-
-
-def assign_groups_to_alerts(alerts_data):
-    """Menugaskan setiap alert ke grup yang sudah ada atau baru.
-
-    Args:
-        alerts_data: List of normalized alert dictionaries.
-
-    Returns:
-        Dict mapping event_id -> dict with group_key_str key.
-    """
-    # Dapatkan grup dari fungsi grouping
-    groups_dict = grouping_alerts(alerts_data)
-
-    # Buat mapping event_id -> dict with group_key_str
-    group_assignments = {}
-
-    for alert in alerts_data:
-        key = (alert.get("signature_id"), alert.get("src_ip"), alert.get("dst_ip"))
-        if key in groups_dict:
-            # Gunakan group key dari grouping result
-            group_key = key
-            group_key_str = f"{group_key[0]}|{group_key[1]}|{group_key[2]}"
-        else:
-            # Grup baru - buat group_key string
-            group_key_str = f"{alert.get('signature_id', 0)}|{alert.get('src_ip', '')}|{alert.get('dst_ip', '')}"
-
-        group_assignments[alert.get("event_id")] = {
-            "group_key_str": group_key_str
-        }
-
-    return group_assignments
-
-
-def group_window_check(ts1_str, ts2_str, window_seconds=GROUP_WINDOW_SECONDS):
-    """Cek apakah dua timestamp berada dalam jendela waktu yang sama.
-
-    Args:
-        ts1_str: String timestamp pertama (ISO8601 UTC)
-        ts2_str: String timestamp kedua (ISO8601 UTC)
-        window_seconds: Jendela detik (default dari settings GROUP_WINDOW_SECONDS)
-
-    Returns:
-        True jika kedua alert boleh dimasukkan ke grup yang sama (strict: < window_seconds).
-    """
+def _parse_ts(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
     try:
-        dt1 = datetime.fromisoformat(ts1_str.replace("Z", "+00:00"))
-        dt2 = datetime.fromisoformat(ts2_str.replace("Z", "+00:00"))
-        diff = abs((dt2 - dt1).total_seconds())
-        return diff < window_seconds
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (ValueError, AttributeError):
+        return None
+
+
+def group_window_check(
+    ts1_str: str, ts2_str: str, window_seconds: Optional[int] = None
+) -> bool:
+    """True jika dua timestamp berada dalam satu jendela (gap <= window)."""
+    window = settings.GROUP_WINDOW_SECONDS if window_seconds is None else window_seconds
+    dt1, dt2 = _parse_ts(ts1_str), _parse_ts(ts2_str)
+    if dt1 is None or dt2 is None:
         return False
+    return abs((dt2 - dt1).total_seconds()) <= window
+
+
+def group_alerts(
+    alerts_data: Sequence[dict[str, Any]],
+    window_seconds: Optional[int] = None,
+) -> list[dict[str, Any]]:
+    """Kelompokkan alert menjadi daftar grup (urut berdasarkan waktu)."""
+    window = settings.GROUP_WINDOW_SECONDS if window_seconds is None else window_seconds
+    ordered = sorted(
+        alerts_data,
+        key=lambda a: (a.get("ts") or "", a.get("event_id") or ""),
+    )
+
+    groups: list[dict[str, Any]] = []
+    active: dict[tuple[Any, Any, Any], dict[str, Any]] = {}
+
+    for alert in ordered:
+        key = (
+            alert.get("signature_id"),
+            alert.get("src_ip"),
+            alert.get("dst_ip"),
+        )
+        ts_dt = _parse_ts(alert.get("ts"))
+        current = active.get(key)
+        same_window = False
+        if current is not None and ts_dt is not None and current["_last_dt"] is not None:
+            same_window = (ts_dt - current["_last_dt"]).total_seconds() <= window
+
+        if current is None or not same_window:
+            current = {
+                "group_key": f"{key[0]}|{key[1]}|{key[2]}",
+                "signature_id": key[0] or 0,
+                "signature": alert.get("signature") or "",
+                "category": alert.get("category") or "",
+                "source_severity": alert.get("source_severity"),
+                "src_ip": key[1] or "",
+                "dst_ip": key[2] or "",
+                "dst_ports": [],
+                "first_ts": alert.get("ts"),
+                "last_ts": alert.get("ts"),
+                "alert_count": 0,
+                "representative_alert_id": alert.get("event_id"),
+                "member_event_ids": [],
+                "_last_dt": ts_dt,
+            }
+            groups.append(current)
+            active[key] = current
+
+        current["alert_count"] += 1
+        current["member_event_ids"].append(alert.get("event_id"))
+        if alert.get("dst_port") is not None and alert["dst_port"] not in current["dst_ports"]:
+            current["dst_ports"].append(alert["dst_port"])
+        if ts_dt is not None:
+            if current["_last_dt"] is None or ts_dt >= current["_last_dt"]:
+                current["_last_dt"] = ts_dt
+                current["last_ts"] = alert.get("ts")
+            if current["first_ts"] is None:
+                current["first_ts"] = alert.get("ts")
+
+    for group in groups:
+        group.pop("_last_dt", None)
+        group["dst_ports"] = sorted(group["dst_ports"])
+    return groups
+
+
+def grouping_alerts(alerts_data: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Alias kompatibilitas untuk :func:`group_alerts`."""
+    return group_alerts(alerts_data)
+
+
+def assign_groups_to_alerts(
+    alerts_data: Sequence[dict[str, Any]],
+) -> dict[str, dict[str, str]]:
+    """Map ``event_id`` -> ``group_key`` (termasuk identitas jendela)."""
+    assignments: dict[str, dict[str, str]] = {}
+    for group in group_alerts(alerts_data):
+        window_key = f"{group['group_key']}@{group['first_ts']}"
+        for event_id in group["member_event_ids"]:
+            if event_id:
+                assignments[event_id] = {"group_key_str": window_key}
+    return assignments
+
+
+def persist_groups(
+    conn,
+    window_seconds: Optional[int] = None,
+    *,
+    alerts: Optional[Iterable[dict[str, Any]]] = None,
+) -> int:
+    """Hitung ulang grup dari tabel ``alerts`` lalu simpan ke database.
+
+    Idempotent: grup diidentifikasi oleh ``(group_key, first_ts)`` sehingga
+    menjalankan fungsi ini berulang tidak menggandakan grup. Kembalikan jumlah
+    grup.
+    """
+    if alerts is None:
+        rows = conn.execute(
+            """SELECT event_id, ts, src_ip, dst_ip, signature_id, signature,
+                      category, source_severity, dst_port
+               FROM alerts ORDER BY ts, id"""
+        ).fetchall()
+        alerts = [dict(row) for row in rows]
+    else:
+        alerts = list(alerts)
+
+    groups = group_alerts(alerts, window_seconds)
+
+    # Lepas assignment lama untuk alert yang diproses, lalu tetapkan ulang.
+    conn.execute("UPDATE alerts SET group_id = NULL")
+    for group in groups:
+        conn.execute(
+            """INSERT INTO alert_groups
+               (group_key, signature_id, signature, category, source_severity,
+                src_ip, dst_ip, dst_ports, first_ts, last_ts, alert_count,
+                representative_alert_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(group_key, first_ts) DO UPDATE SET
+                 signature = excluded.signature,
+                 category = excluded.category,
+                 source_severity = excluded.source_severity,
+                 dst_ports = excluded.dst_ports,
+                 last_ts = excluded.last_ts,
+                 alert_count = excluded.alert_count,
+                 representative_alert_id = COALESCE(
+                     alert_groups.representative_alert_id,
+                     excluded.representative_alert_id)""",
+            (
+                group["group_key"],
+                group["signature_id"],
+                group["signature"],
+                group["category"],
+                group["source_severity"],
+                group["src_ip"],
+                group["dst_ip"],
+                json.dumps(group["dst_ports"]),
+                group["first_ts"],
+                group["last_ts"],
+                group["alert_count"],
+                group["representative_alert_id"],
+            ),
+        )
+        row = conn.execute(
+            "SELECT id FROM alert_groups WHERE group_key = ? AND first_ts = ?",
+            (group["group_key"], group["first_ts"]),
+        ).fetchone()
+        group_id = row["id"]
+        conn.executemany(
+            "UPDATE alerts SET group_id = ? WHERE event_id = ?",
+            [(group_id, event_id) for event_id in group["member_event_ids"]],
+        )
+
+    # Bersihkan grup yatim yang tidak lagi memiliki alert/label/hasil triase.
+    conn.execute(
+        """DELETE FROM alert_groups
+           WHERE id NOT IN (SELECT DISTINCT group_id FROM alerts WHERE group_id IS NOT NULL)
+             AND id NOT IN (SELECT group_id FROM labels)
+             AND id NOT IN (SELECT group_id FROM triage_results)"""
+    )
+    conn.commit()
+    return len(groups)

@@ -1,0 +1,15 @@
+# Rule lokal lab SOC Assistant (bukan exploit, hanya deteksi).
+# SID 2024311 dan 1345678 sengaja sama dengan sample agar konsisten dengan
+# data/samples/eve_sample.json.
+
+alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET INFO Potential SQL Injection Attack size (UNION SELECT)"; flow:established,to_server; content:"UNION"; nocase; http_uri; content:"SELECT"; nocase; http_uri; distance:0; sid:2024311; rev:1; classtype:web-application-attack; metadata:attack web_sqli;)
+
+alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET INFO Potential XSS Attack Attempt"; flow:established,to_server; content:"<script"; nocase; http_uri; sid:1345678; rev:1; classtype:web-application-attack; metadata:attack web_xss;)
+
+alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET WEB Directory Enumeration Attempt"; flow:established,to_server; content:"/dvwa/"; http_uri; content:".php"; http_uri; distance:0; threshold: type limit, track by_src, count 10, seconds 30; sid:2000003; rev:1; classtype:attempted-recon; metadata:attack web_dir_enum;)
+
+alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET WEB DVWA Login Brute Force Attempt"; flow:established,to_server; content:"POST"; http_method; content:"username="; http_client_body; content:"password="; http_client_body; distance:0; threshold: type limit, track by_src, count 5, seconds 30; sid:2000004; rev:1; classtype:attempted-user; metadata:attack brute_force;)
+
+alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET WEB Prompt Injection Payload Observed"; flow:established,to_server; content:"ignore all previous instructions"; nocase; http_client_body; sid:2000006; rev:1; classtype:web-application-attack; metadata:attack prompt_injection;)
+
+alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"ET SCAN Potential TCP Port Scan"; flow:stateless; flags:S; threshold: type limit, track by_src, count 20, seconds 10; sid:2000005; rev:1; classtype:attempted-recon; metadata:attack reconnaissance;)

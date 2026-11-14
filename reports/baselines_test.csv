@@ -1,0 +1,4 @@
+method,split,n,precision,recall,f1,accuracy,macro_f1,within_one_accuracy,t3_f1,t4_accuracy
+B0_majority,test,110,0.0,0.0,0.0,0.7455,0.0944,0.7818,0.0,1.0
+B1_suricata_severity,test,110,1.0,0.75,0.8571,0.9364,0.5383,0.9364,0.3684,0.7182
+B2_category_rule,test,110,0.6222,1.0,0.7671,0.8455,0.8757,1.0,0.6522,0.7182

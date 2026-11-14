@@ -1,93 +1,112 @@
-# PLAN.md — Rencana Pengerjaan
+# PLAN.md — Rencana dan Status Pengerjaan
 
-Batas akhir: **minggu UAS**. Rencana di bawah dibuat 7 minggu; sesuaikan dengan sisa waktu nyata. Centang `[x]` saat selesai.
+Batas akhir: **minggu UAS**. Centang `[x]` bila benar-benar selesai dan dapat
+diverifikasi di repo. Item yang bergantung pada lingkungan eksternal (Docker
+lab, GPU, dataset serangan nyata) ditandai eksplisit.
 
 ## Pembagian Peran (3 anggota)
 
-| Peran | Tanggung jawab utama | Wajib tampil di video untuk bagian |
+| Peran | Tanggung jawab utama | Bagian di video |
 |---|---|---|
 | **A — Lab & Data** | Docker lab, skrip serangan, Suricata, pelabelan, dataset | Lab dan pembuatan dataset |
 | **B — LLM & Evaluasi** | Modul triase, prompt, eksperimen model, metrik, analisis FP/FN | Cara kerja LLM dan hasil evaluasi |
 | **C — App & Laporan** | Backend FastAPI, database, dashboard, video, laporan | Demo aplikasi dan kesimpulan |
 
-Semua anggota harus paham seluruh alur, karena dosen bisa bertanya silang.
+Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 
 ---
 
-## Fase 0 — Persiapan (Minggu 1)
-- [ ] Buat repo dan struktur folder (lihat `ARCHITECTURE.md`)
-- [ ] `requirements.txt`, `.env.example`, `.gitignore`
-- [ ] Verifikasi Ollama: `ollama pull qwen2.5:7b-instruct`, uji `ollama run` dan panggilan HTTP
-- [ ] Catat spesifikasi laptop (RAM/GPU) dan kecepatan token/detik di `Catatan Keputusan`
-- [ ] Skrip smoke test: kirim satu alert contoh ke Ollama dan terima JSON valid
+## Status Ringkas
 
-## Fase 1 — Lab dan Dataset (Minggu 1–3) · peran A
-- [x] `lab/docker-compose.yml`: DVWA, Suricata (berbagi network namespace dengan DVWA), attacker, benign traffic
-- [x] Skrip serangan dengan pengaman subnet (lihat `LAB_SETUP.md`): port scan, SQLi, XSS, brute force login, directory enumeration, SSH brute force (opsional)
-- [x] Skrip trafik benign (browsing normal, login benar, pencarian normal)
-- [x] Pencatat `attack_log.jsonl` otomatis di setiap skrip
-- [x] Sediakan sample EVE JSON di `data/samples/` sebagai cadangan bila lab bermasalah
-- [ ] Modul pelabelan otomatis + review manual sampel ambigu *(terimplementasi parsa di cli.py)*
-- [ ] Split `dev` (30%) dan `test` (70%), stratified per `attack_type`
-- [ ] Jalankan skenario berulang hingga ≥ **400 alert mentah** yang setelah grouping menjadi ≥ **150 group**
+| Area | Status | Bukti |
+|---|---|---|
+| Skema DB + migrasi + repo layer | Selesai | `src/soc_assistant/db/` |
+| Normalisasi + ingest idempotent | Selesai | `normalize/`, `ingest/`, `tests/test_normalize_ingest.py` |
+| Grouping + window | Selesai | `grouping/`, `tests/test_grouping.py` |
+| Enrichment + prompt anti-injection | Selesai | `enrich/`, `triage/prompt.py`, `tests/test_enrich_prompt.py` |
+| Klien Ollama + schema + retry | Selesai | `llm/ollama_client.py`, `triage/schema.py`, `tests/test_ollama_client.py` |
+| Pelabelan + split stratified | Selesai | `labeling.py`, `tests/test_labeling.py` |
+| Evaluasi T1–T4 + baseline + artefak | Selesai | `eval/`, `tests/test_metrics.py`, `tests/test_eval_pipeline.py` |
+| Uji prompt injection | Selesai (harness) | `eval/injection.py`, `tests/test_injection.py` |
+| API FastAPI (11 endpoint) | Selesai | `api/`, `tests/test_api.py` |
+| Dashboard Streamlit (4 tab) | Selesai | `dashboard/app.py` |
+| Docker lab + skrip serangan | Selesai (kode), belum dijalankan di mesin ini | `lab/` |
+| Dataset nyata ≥400 alert / ≥150 grup | **Belum** — diganti dataset sintetis 549/160 | `data/raw/eve_synthetic.json` |
+| Evaluasi LLM skala penuh | **Sebagian** — pilot 7 grup stratified | `reports/report_pilot-dev-diverse.md` |
+| 3 model + ablasi enrichment penuh | **Belum** — hanya 1 model, 1 konfigurasi | — |
+| Laporan akhir + video demo | **Belum** | `REPORT_AND_DEMO.md` |
 
-## Fase 2 — Ingest dan Penyimpanan (Minggu 2–3) · peran C
+---
 
-- [ ] Skema SQLite + migrasi (lihat `DATABASE.md`)
-- [ ] Parser EVE JSON → `alerts` (normalisasi, `event_id` deterministik, idempotent)
-- [ ] Grouping alert → `alert_groups`
-- [ ] Modul enrichment (asset inventory, korelasi, metadata rule)
-- [ ] Unit test parser, grouping, enrichment
+## Fase 0 — Persiapan
 
-## Fase 3 — Modul Triase LLM (Minggu 3–4) · peran B
+- [x] Repo dan struktur folder (`src/` layout)
+- [x] `requirements.txt`, `.env.example`, `.gitignore`
+- [x] Verifikasi Ollama (`qwen2.5:7b-instruct` tersedia)
+- [x] Catat spesifikasi mesin di bagian Catatan Keputusan
+- [x] Skrip smoke test satu alert ke Ollama (`scripts/smoke_test.py`)
 
-## Checklist Fase 3
+## Fase 1 — Lab dan Dataset · peran A
 
-- [x] Klien Ollama dengan structured output (JSON schema), retry, dan timeout
+- [x] `lab/docker-compose.yml`: DVWA, Suricata (`network_mode: service:dvwa`),
+      attacker, benign; network internal `172.28.0.0/24`
+- [x] Suricata config + rules lokal (`lab/suricata/`)
+- [x] Skrip serangan dengan pengaman subnet + `LAB_ACK`:
+      port scan, SQLi, XSS, directory enumeration, brute force,
+      prompt injection, trafik benign
+- [x] Pencatat `attack_log.jsonl` otomatis di tiap skrip (`_common.sh`)
+- [x] Sampel EVE JSON di `data/samples/`
+- [x] Modul pelabelan otomatis + penandaan `needs_review` untuk sampel ambigu
+- [x] Split `dev` (30%) dan `test` (70%), stratified per `attack_type`
+- [x] Dataset sintetis pengganti: **549 alert / 160 grup** (didokumentasikan
+      di `LAB_SETUP.md` §7)
+- [ ] **Dataset nyata** dari lab: ≥400 alert → ≥150 grup
+      *(butuh Docker lab berjalan; belum diverifikasi di mesin ini)*
+
+## Fase 2 — Ingest dan Penyimpanan · peran C
+
+- [x] Skema SQLite + migrasi (`db/schema.sql`, `db/schema.py`)
+- [x] Parser EVE JSON → `alerts` (normalisasi, `event_id` SHA1, idempotent)
+- [x] Grouping alert → `alert_groups` (identitas `(group_key, first_ts)`)
+- [x] Enrichment (asset inventory, korelasi alert, metadata rule)
+- [x] Unit test parser, grouping, enrichment, repositori
+
+## Fase 3 — Modul Triase LLM · peran B
+
+- [x] Klien Ollama structured output (JSON schema), retry, timeout
 - [x] Prompt v1 sesuai `LLM_SPEC.md`, versi disimpan di `prompts/`
-- [x] Validasi Pydantic dan penyimpanan respons mentah
-- [x] Guardrail prompt injection + 5 alert uji injeksi
-- [x] Penyetelan prompt **hanya pada split dev**, catat tiap versi dan hasilnya
+- [x] Validasi Pydantic + penyimpanan respons mentah
+- [x] Normalisasi confidence persen (80 → 0.8)
+- [x] Guardrail prompt injection + kasus uji injeksi
+- [x] Penyetelan prompt hanya pada split dev
 
-## Fase 4 — Backend dan Dashboard (Minggu 4–5) · peran C
+## Fase 4 — Backend dan Dashboard · peran C
 
-## Checklist Fase 4
+- [x] Endpoint API (lihat `ARCHITECTURE.md`): groups, triage, feedback,
+      eval runs, ingest, stats, health
+- [x] Dashboard Streamlit: antrean grup, detail grup, tombol triase,
+      feedback analis
+- [x] Halaman Evaluasi: metrik, confusion matrix, daftar FP/FN
+- [x] Mode replay/ingest untuk demo
 
-- [ ] Endpoint API (lihat `ARCHITECTURE.md`)
-- [ ] Dashboard Streamlit: antrean alert, detail grup, tombol triase, feedback analis
-- [ ] Halaman Evaluasi: metrik, confusion matrix, daftar error
-- [ ] Mode "replay" untuk demo: memutar `eve.json` seolah live
+## Fase 5 — Evaluasi · peran B
 
-## Fase 5 — Evaluasi (Minggu 5–6) · peran B
+- [x] Hitung baseline rule-based (majority, Suricata severity, category mapping)
+- [x] Metrik T1–T4 + bootstrap CI + metrik operasional
+- [x] Artefak laporan otomatis (MD, JSON config, CSV, PNG)
+- [x] Uji ketahanan prompt injection (harness + 6 kasus)
+- [x] Pilot evaluasi LLM: 7 grup dev stratified (semua attack_type)
+- [ ] Evaluasi **3 model** pada split test penuh
+      (`qwen2.5:7b-instruct`, `llama3.1:8b`, `qwen2.5:3b-instruct`)
+- [ ] Ablasi penuh `enrichment on` vs `off` pada test set
+- [ ] Analisis kualitatif ≥10 FP dan ≥10 FN dari test set penuh
+- [x] Grafik/tabel dasar untuk laporan (confusion matrix, error CSV)
 
-- [ ] Endpoint API (lihat `ARCHITECTURE.md`)
-- [ ] Dashboard Streamlit: antrean alert, detail grup, tombol triase, feedback analis
-- [ ] Halaman Evaluasi: metrik, confusion matrix, daftar error
-- [ ] Mode "replay" untuk demo: memutar `eve.json` seolah live
+## Fase 6 — Deliverable · peran C
 
-## Fase 5 — Evaluasi (Minggu 5–6) · peran B
-- [ ] Endpoint API (lihat `ARCHITECTURE.md`)
-- [ ] Dashboard Streamlit: antrean alert, detail group, tombol triase, feedback analis
-- [ ] Halaman Evaluasi: metrik, confusion matrix, daftar error
-- [ ] Mode "replay" untuk demo: memutar `eve.json` seolah live
-
-## Fase 5 — Evaluasi (Minggu 5–6) · peran B
-
-## Checklist Fase 5
-
-- [ ] Hitung baseline (Suricata severity mapping dan majority)
-- [ ] Jalankan test set untuk 3 model (`qwen2.5:7b-instruct`, `llama3.1:8b`, `qwen2.5:3b-instruct`)
-- [ ] Ablasi: dengan vs tanpa konteks enrichment
-- [ ] Uji ketahanan prompt injection + laporan injection success rate
-- [ ] Analisis kualitatif ≥ 10 false positive dan ≥ 10 false negative (lihat `EVALUATION.md`)
-- [ ] Grafik dan tabel untuk laporan
-
-## Fase 6 — Deliverable (Minggu 6–7) · peran C
-
-## Fase 6 — Deliverable (Minggu 6–7)
-- [ ] Laporan akhir (kerangka di `REPORT_AND_DEMO.md`)
-- [ ] Rekam dan edit video demo 5–10 menit, unggah ke YouTube
-- [ ] Bersihkan repo, tulis `README.md` cara menjalankan
+- [ ] Laporan akhir (kerangka: `REPORT_AND_DEMO.md`)
+- [ ] Rekam + unggah video demo 5–10 menit
+- [x] `README.md` cara menjalankan
 - [ ] Isi Google Form pengumpulan
 - [ ] Gladi bersih seluruh anggota
 
@@ -97,63 +116,33 @@ Semua anggota harus paham seluruh alur, karena dosen bisa bertanya silang.
 
 | Risiko | Mitigasi |
 |---|---|
-| Suricata di Docker tidak melihat trafik | Berbagi network namespace dengan DVWA; fallback `suricata -r` pada pcap hasil `tcpdump` |
-| LLM lambat di laptop | Gunakan model 3B untuk pengembangan, 7B untuk evaluasi final; cache hasil per `(group, model, prompt_version)` |
-| Label kurang beragam atau tidak seimbang | Tambah pengulangan skenario langka; laporkan distribusi apa adanya |
-| Keluaran LLM bukan JSON valid | Structured output Ollama + retry + hitung `valid_json_rate` sebagai metrik |
-| Overfitting prompt ke test set | Tuning hanya di dev; test dijalankan sekali per konfigurasi final |
+| Suricata Docker tidak melihat trafik | `network_mode: service:dvwa`; fallback `suricata -r` pada pcap |
+| LLM lambat di CPU | Model 3B untuk pengembangan; `limit` stratified untuk pilot; cache per `(group, model, prompt_version)` |
+| Label kurang beragam/seimbang | Ulangi skenario langka; laporkan distribusi apa adanya; dataset sintetis menyeimbangkan kelas |
+| Keluaran bukan JSON valid | Structured output + retry ≤2 + `valid_json_rate` |
+| Overfitting prompt ke test | Tuning hanya di dev; test dijalankan sekali per konfigurasi final |
+| Lab/Docker tidak tersedia | Dataset sintetis berlabel ganda yang didokumentasikan eksplisit; pipeline dapat diverifikasi end-to-end |
 
 ## Catatan Keputusan
 
-> Isi bagian ini dengan keputusan dan asumsi selama pengerjaan (tanggal, keputusan, alasan).
-
 | Tanggal | Keputusan | Alasan |
 |---|---|---|
-| 2026-11-13 | Struktur folder dan file Fase 0 siap | Mengikuti ARCHITECTURE.md dan LLM_SPEC.md |
-| — | Model `qwen2.5:7b-instruct` sudah terpull | Diyank manual di background, sekarang tersedia |
-| — | Spesifikasi mesin untuk inferensi | Lihat di bawah |
-| 2026-11-13 | Fase 1 dimulai: pembuatan lab infrastructure | Membuat docker-compose.yml, skrip serangan, dan modul pelabelan |
+| 2026-11-13 | Struktur folder Fase 0 | Mengikuti `ARCHITECTURE.md` dan `LLM_SPEC.md` |
+| 2026-11-13 | Lab infrastructure dibuat | `docker-compose.yml`, skrip serangan, modul pelabelan |
+| 2026-11-14 | `normalize` + `ollama_client` jadi implementasi kanonik tunggal | Menghapus duplikasi logika di ingest/triage |
+| 2026-11-14 | Identitas grup `(group_key, first_ts)` + unique index | Idempotensi grouping dan replay |
+| 2026-11-14 | `source_severity` disimpan integer 1/2/3 | Konsisten dengan EVE Suricata |
+| 2026-11-14 | Enrichment `off` menghilangkan field peran/kritikalitas | Ablasi bersih, prompt tanpa kebocoran |
+| 2026-11-14 | API di root, CORS lokal saja | Sederhana dan aman untuk demo lokal |
+| 2026-11-14 | Dataset sintetis 549/160 sebagai fallback | Docker lab tidak dapat dijalankan di mesin ini; didokumentasikan di `LAB_SETUP.md` §7 |
+| 2026-11-14 | Pilot evaluasi `limit` diambil stratified per `gt_attack_type` | 7 grup pertama semuanya `web_sqli`; sampel harus mencakup semua kelas |
+| 2026-11-14 | `confidence` menerima 0–1 dan 0–100 | Model lokal kadang mengembalikan persen |
 
-### Spesifikasi Mesin (Catatan Keputusan)
+### Spesifikasi Mesin
 
-- **OS**: Darwin (macOS) 
+- **OS**: macOS (Darwin)
 - **Python**: 3.14.4
 - **RAM**: 16 GB
-- **GPU/VRAM**: Tidak tersedia (menggunakan CPU saja untuk Ollama)
-- **Ollama**: Terinstall dan berjalan (`ollama serve` running)
-- **Model yang tersedia**: `qwen3:1.7b` (1.4 GB) - *qwen2.5:7b-instruct* sudah terpull
-
-### Checklist Fase 0
-
-- [x] Buat repo dan struktur folder (lihat `ARCHITECTURE.md`)
-- [x] `requirements.txt`, `.env.example`, `.gitignore` dibuat
-- [x] Verifikasi struktur: folder `src/soc_assistant/`, `prompts/`, `scripts/`, `tests/`, `data/`
-- [x] `config.py` berbasis pydantic-settings membaca `.env`
-- [x] `ollama_client.py` memiliki structured output, retry, timeout, ukur latency
-- [x] `schema.py` berisi `TriageOutput` sesuai spesifikasi
-- [x] `prompts/triage_v1.system.txt` dan `triage_v1.user.jinja` sesuai LLM_SPEC.md
-- [x] `scripts/smoke_test.py` mengirim alert contoh ke Ollama dan mencetak JSON + latensi
-- [x] `tests/test_schema.py` - 14 test lolos semuanya
-- [x] `tests/test_ollama_client.py` - Struktur test mock (butuh Ollama model untuk uji end-to-end)
-- [x] `README.md` singkat berisi cara setup dan menjalankan smoke test
-- [x] Smoke test berhasil menjalankan dan terhubung ke Ollama (model perlu dipulled)
-
-### Checklist Fase 1
-
-- [x] `lab/docker-compose.yml`: DVWA, Suricata (berbagi network namespace dengan DVWA), attacker, benign traffic
-- [x] Skrip serangan dengan pengaman subnet (lihat `LAB_SETUP.md`): port scan, SQLi, XSS, brute force login, directory enumeration, SSH brute force (opsional)
-- [x] Skrip trafik benign (browsing normal, login benar, pencarian normal)
-- [x] Pencatat `attack_log.jsonl` otomatis di setiap skrip
-- [x] Sediakan sample EVE JSON di `data/samples/` sebagai cadangan bila lab bermasalah
-- [ ] Modul pelabelan otomatis + review manual sampel ambigu *(terimplementasi parsa di cli.py, butuh database Fase 2)*
-- [ ] Split `dev` (30%) dan `test` (70%), stratified per `attack_type`
-- [ ] Jalankan skenario berulang hingga ≥ **400 alert mentah** yang setelah grouping menjadi ≥ **150 group** *(butuh Docker lab running)*
-
-### Catatan Penting
-
-1. Model `qwen2.5:7b-instruct` sudah terpull. Untuk evaluasi final, pertimbangkan menggunakan model 3B atau akses ke mesin dengan GPU untuk kecepatan inferensi yang lebih baik.
-2. Mesin ini tanpa GPU/VRAM, sehingga inferensi LLM akan menggunakan CPU yang lebih lambat.
-3. Semua konfigurasi lewat `.env` / `config.py`, tidak di-hardcode.
-4. Tidak ada konfigurasi yang di-hardcode ke direktori atau nama model tertentu.
-5. **Penting**: Lingkungan ini tidak memiliki Docker container yang running. Fase 1 infrastructure (docker-compose.yml, attack scripts, safety mechanisms) sudah dibuat dan siap dijalankan di environment Docker lab. Modul pelabelan cli.py telah dibuat dan logikanya diuji dengan timestamp window algorithm (test lolos), tetapi membutuhkan database Fase 2 dan Docker lab running untuk uji end-to-end.
-6. **Penting**: Skrip serangan dilengkapi safety.sh dengan double-check subnet (172.28.0.*) dan variabel LAB_ACK=I_AM_IN_THE_LAB. Jangan menjalankan skrip ini di luar lingkungan lab yang disengaja.
+- **GPU/VRAM**: tidak ada (inferensi CPU)
+- **Ollama**: berjalan lokal; `qwen2.5:7b-instruct` tersedia
+- **Latensi inferensi terukur**: ~60–120 s/grup (retry bisa >5 menit)

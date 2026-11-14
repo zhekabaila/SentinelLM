@@ -1,0 +1,17 @@
+index.php
+login.php
+logout.php
+setup.php
+config/config.inc.php
+config.php
+db.php
+upload.php
+uploads/
+includes/
+docs/
+phpinfo.php
+robots.txt
+admin/
+backup/
+test/
+tmp/

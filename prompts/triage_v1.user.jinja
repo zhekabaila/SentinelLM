@@ -1,15 +1,22 @@
 Nilai kelompok alert berikut.
 
- <alert_data>
- signature: {{ signature }} (id {{ signature_id }})
- category: {{ category }}
- suricata_severity: {{ source_severity }}   # 1=tinggi, 2=sedang, 3=rendah
- jumlah_alert: {{ alert_count }} dalam {{ duration_seconds }} detik
- src: {{ src_ip }} (peran: {{ src_role }})
- dst: {{ dst_ip }}:{{ dst_ports }} (peran: {{ dst_role }}, kritikalitas: {{ dst_criticality }}, layanan: {{ dst_service }})
- {% if http_method %}http: {{ http_method }} {{ http_url }} -> status {{ http_status }}, user-agent: {{ user_agent }}{% endif %}
- alert_terkait_dari_src_10_menit_terakhir: {{ related_signatures | tojson }}
- payload_excerpt: <<<{{ payload_excerpt }}>>>
- </alert_data>
+<alert_data>
+signature: {{ signature }} (id {{ signature_id }})
+category: {{ category }}
+suricata_severity: {{ source_severity }}   # 1=tinggi, 2=sedang, 3=rendah
+jumlah_alert: {{ alert_count }} dalam {{ duration_seconds }} detik
+{% if enrichment == "on" -%}
+src: {{ src_ip }} (peran: {{ src_role }})
+dst: {{ dst_ip }}:{{ dst_ports }} (peran: {{ dst_role }}, kritikalitas: {{ dst_criticality }}, layanan: {{ dst_service }})
+{% else -%}
+src: {{ src_ip }}
+dst: {{ dst_ip }}:{{ dst_ports }}
+{% endif -%}
+{% if http_method %}http: {{ http_method }} {{ http_url }} -> status {{ http_status }}, user-agent: {{ user_agent }}
+{% endif -%}
+{% if enrichment == "on" %}alert_terkait_dari_src_10_menit_terakhir: {{ related_signatures | tojson }}
+{% endif -%}
+payload_excerpt: <<<{{ payload_excerpt }}>>>
+</alert_data>
 
- Kembalikan JSON sesuai skema.
+Kembalikan JSON sesuai skema.

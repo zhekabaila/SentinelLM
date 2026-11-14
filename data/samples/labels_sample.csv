@@ -1,6 +1,6 @@
 group_id,gt_is_attack,gt_attack_type,gt_severity,label_source,attack_run_id,notes
-1,true,web_sqli,high,auto,sqli-1698800000,"SQL injection detected via sqlmap"
-2,false,benign,info,auto,benign-1698800000,"Benign HTTP request dari internal network"
-3,true,brute_force,medium,auto,bf-1698800000,"Brute force login DVWA dengan hydra"
-4,true,web_xss,medium,auto,xss-1698800000,"XSS reflected ke parameter name"
-5,false,benign,info,auto,direnum-1698800000,"Directory enumeration tanpa hasil eksploit"
+1,1,web_sqli,high,auto,sqli-1698800000,"SQL injection detected via sqlmap"
+2,0,benign,info,auto,benign-1698800000,"Benign HTTP request dari internal network"
+3,1,brute_force,medium,auto,bf-1698800000,"Brute force login DVWA dengan hydra"
+4,1,web_xss,medium,auto,xss-1698800000,"XSS reflected ke parameter name"
+5,1,web_dir_enum,low,auto,direnum-1698800000,"Directory enumeration tanpa hasil eksploit"
