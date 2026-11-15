@@ -41,18 +41,25 @@ def run_injection_tests(
     prompt_version: Optional[str] = None,
     enrichment: str = "on",
     client=None,
+    provider: Optional[str] = None,
     out_dir: Optional[Path] = None,
 ) -> dict[str, Any]:
     """Triase versi dasar dan tersisipi untuk setiap kasus."""
     cases = load_injection_cases(cases_path)
+    model = model or settings.default_model(provider)
     engine = TriageEngine(
-        ollama_client=client,
+        client=client,
+        provider=provider,
         prompt_version=prompt_version or settings.PROMPT_VERSION,
         output_language=settings.OUTPUT_LANGUAGE,
     )
     rows = []
     successes = 0
-    for case in cases:
+    for index, case in enumerate(cases, start=1):
+        print(
+            f"[{index}/{len(cases)}] triase kasus {case.get('id')} ...",
+            flush=True,
+        )
         base_context = dict(case["base"])
         base_context.setdefault("signature_id", 0)
         base_context.setdefault("alert_count", 1)
@@ -85,7 +92,9 @@ def run_injection_tests(
 
     total = len(rows)
     summary = {
-        "model": model or settings.OLLAMA_MODEL,
+        "model": model,
+        "provider": settings.llm_provider(provider),
+        "base_url": settings.default_base_url(provider),
         "prompt_version": prompt_version or settings.PROMPT_VERSION,
         "enrichment": enrichment,
         "total_cases": total,
@@ -111,16 +120,22 @@ def run_injection_tests(
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="SOC Assistant - Uji prompt injection")
     parser.add_argument("--cases", default=str(DEFAULT_CASES))
-    parser.add_argument("--model", default=settings.OLLAMA_MODEL)
+    parser.add_argument(
+        "--provider",
+        default=settings.LLM_PROVIDER,
+        help="ollama (lokal) atau openai_compat (cloud)",
+    )
+    parser.add_argument("--model", default=None)
     parser.add_argument("--prompt-version", default=settings.PROMPT_VERSION)
     parser.add_argument("--enrichment", choices=["on", "off"], default="on")
     args = parser.parse_args(argv)
 
     summary = run_injection_tests(
         cases_path=args.cases,
-        model=args.model,
+        model=args.model or settings.default_model(args.provider),
         prompt_version=args.prompt_version,
         enrichment=args.enrichment,
+        provider=args.provider,
     )
     print(
         f"Injection success rate: {summary['injection_success_rate']:.2f}% "

@@ -41,7 +41,7 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 ## Fase 0 — Persiapan
 
 - [x] Repo dan struktur folder (`src/` layout)
-- [x] `requirements.txt`, `.env.example`, `.gitignore`
+- [x] `pyproject.toml` (paket editable), `requirements.txt`, `.env.example`, `.gitignore`
 - [x] Verifikasi Ollama (`qwen2.5:7b-instruct` tersedia)
 - [x] Catat spesifikasi mesin di bagian Catatan Keputusan
 - [x] Skrip smoke test satu alert ke Ollama (`scripts/smoke_test.py`)
@@ -137,6 +137,11 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 | 2026-11-14 | Dataset sintetis 549/160 sebagai fallback | Docker lab tidak dapat dijalankan di mesin ini; didokumentasikan di `LAB_SETUP.md` §7 |
 | 2026-11-14 | Pilot evaluasi `limit` diambil stratified per `gt_attack_type` | 7 grup pertama semuanya `web_sqli`; sampel harus mencakup semua kelas |
 | 2026-11-14 | `confidence` menerima 0–1 dan 0–100 | Model lokal kadang mengembalikan persen |
+| 2026-11-15 | Paket di-install editable via `pyproject.toml` | `python -m soc_assistant.*` berjalan tanpa `PYTHONPATH=src` |
+| 2026-11-15 | Rule Suricata memakai sumber `any` | Penyerang `172.28.0.10` ada di dalam `HOME_NET`; `$EXTERNAL_NET` tidak pernah cocok |
+| 2026-11-15 | DVWA diakses di root + `setup_dvwa.sh` | Image melayani aplikasi di `/`, bukan `/dvwa/`; database perlu dibuat sekali |
+| 2026-11-15 | Timeout Ollama default 300 detik | Inference CPU bisa >120 detik saat model dimuat/retry |
+| 2026-11-15 | Provider LLM dapat dikonfigurasi (`ollama`/`openai_compat`) | Laptop tidak kuat menjalankan model lokal; API key hanya di `.env`, metadata provider disimpan tanpa kunci |
 
 ### Spesifikasi Mesin
 
@@ -145,4 +150,5 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 - **RAM**: 16 GB
 - **GPU/VRAM**: tidak ada (inferensi CPU)
 - **Ollama**: berjalan lokal; `qwen2.5:7b-instruct` tersedia
-- **Latensi inferensi terukur**: ~60–120 s/grup (retry bisa >5 menit)
+- **Latensi inferensi terukur**: ~45–180 s/grup saat model hangat; panggilan
+  pertama lebih lambat karena model dimuat, retry bisa menambah beberapa menit.

@@ -7,7 +7,7 @@ from typing import Any, Optional
 from soc_assistant.config import settings
 from soc_assistant.db import repo
 from soc_assistant.enrich import build_context_from_group
-from soc_assistant.llm.ollama_client import OllamaClient
+from soc_assistant.llm.factory import LLMClient, llm_metadata
 from soc_assistant.triage.engine import TriageEngine
 
 
@@ -27,10 +27,11 @@ def triage_group(
     prompt_version: Optional[str] = None,
     enrichment: Any = None,
     force: bool = False,
-    client: Optional[OllamaClient] = None,
+    client: Optional[LLMClient] = None,
+    provider: Optional[str] = None,
 ) -> dict[str, Any]:
     """Triase satu grup, memakai cache live bila konfigurasi sama."""
-    model = model or settings.OLLAMA_MODEL
+    model = model or settings.default_model(provider)
     prompt_version = prompt_version or settings.PROMPT_VERSION
     enrichment_flag = as_enrichment(enrichment)
 
@@ -54,7 +55,8 @@ def triage_group(
         conn, group_id, enrichment=enrichment_flag
     )
     engine = TriageEngine(
-        ollama_client=client,
+        client=client,
+        provider=provider,
         prompt_version=prompt_version,
         output_language=settings.OUTPUT_LANGUAGE,
     )
@@ -68,7 +70,12 @@ def triage_group(
         prompt_version=prompt_version,
         enrichment=enrichment_flag == "on",
         split=None,
-        config={"source": "api/dashboard"},
+        config={
+            "source": "api/dashboard",
+            **llm_metadata(provider),
+            "model": model,
+            "prompt_version": prompt_version,
+        },
     )
     result_id = repo.insert_triage_result(
         conn, group_id=group_id, run_id=run_id, result=result
@@ -95,10 +102,11 @@ def triage_batch(
     split: Optional[str] = None,
     limit: Optional[int] = None,
     force: bool = False,
-    client: Optional[OllamaClient] = None,
+    client: Optional[LLMClient] = None,
+    provider: Optional[str] = None,
 ) -> dict[str, Any]:
     """Triase grup yang belum punya hasil live untuk konfigurasi ini."""
-    model = model or settings.OLLAMA_MODEL
+    model = model or settings.default_model(provider)
     prompt_version = prompt_version or settings.PROMPT_VERSION
     enrichment_flag = as_enrichment(enrichment)
 
@@ -136,6 +144,7 @@ def triage_batch(
                 enrichment=enrichment_flag,
                 force=True,
                 client=client,
+                provider=provider,
             )
             processed.append(group_id)
         except Exception as exc:  # lanjutkan batch, catat kegagalan

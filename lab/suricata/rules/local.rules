@@ -1,15 +1,31 @@
 # Rule lokal lab SOC Assistant (bukan exploit, hanya deteksi).
 # SID 2024311 dan 1345678 sengaja sama dengan sample agar konsisten dengan
 # data/samples/eve_sample.json.
+#
+# PENTING: sumber rule memakai `any`, bukan `$EXTERNAL_NET`.
+# Di lab ini penyerang (172.28.0.10) berada DI DALAM HOME_NET
+# (172.28.0.0/24), sehingga `$EXTERNAL_NET -> $HOME_NET` tidak pernah cocok.
+# Destination tetap dibatasi `$HOME_NET` agar hanya trafik menuju lab yang
+# diperiksa.
 
-alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET INFO Potential SQL Injection Attack size (UNION SELECT)"; flow:established,to_server; content:"UNION"; nocase; http_uri; content:"SELECT"; nocase; http_uri; distance:0; sid:2024311; rev:1; classtype:web-application-attack; metadata:attack web_sqli;)
+# SQL injection: sqlmap mengirim UNION SELECT pada query string.
+alert http any any -> $HOME_NET 80 (msg:"ET INFO Potential SQL Injection Attack size (UNION SELECT)"; flow:established,to_server; content:"UNION"; nocase; http_uri; content:"SELECT"; nocase; http_uri; sid:2024311; rev:1; classtype:web-application-attack; metadata:attack web_sqli;)
 
-alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET INFO Potential XSS Attack Attempt"; flow:established,to_server; content:"<script"; nocase; http_uri; sid:1345678; rev:1; classtype:web-application-attack; metadata:attack web_xss;)
+# XSS reflected: payload <script> pada query string (URI dinormalisasi Suricata).
+# `UNION` dikecualikan agar payload sqlmap (yang memuat string <script>)
+# tidak salah diklasifikasikan sebagai XSS.
+alert http any any -> $HOME_NET 80 (msg:"ET INFO Potential XSS Attack Attempt"; flow:established,to_server; content:"<script"; nocase; http_uri; content:!"UNION"; nocase; http_uri; sid:1345678; rev:1; classtype:web-application-attack; metadata:attack web_xss;)
 
-alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET WEB Directory Enumeration Attempt"; flow:established,to_server; content:"/dvwa/"; http_uri; content:".php"; http_uri; distance:0; threshold: type limit, track by_src, count 10, seconds 30; sid:2000003; rev:1; classtype:attempted-recon; metadata:attack web_dir_enum;)
+# Directory enumeration: hanya path sensitif di root aplikasi, agar trafik
+# benign ke / dan /login.php tidak dihitung sebagai serangan.
+alert http any any -> $HOME_NET 80 (msg:"ET WEB Directory Enumeration Attempt"; flow:established,to_server; content:"/"; http_uri; pcre:"/\/(admin|backup|config|db|docs|includes|phpinfo|test|tmp|uploads)(\/|\.php)/i"; threshold: type limit, track by_src, count 5, seconds 30; sid:2000003; rev:1; classtype:attempted-recon; metadata:attack web_dir_enum;)
 
-alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET WEB DVWA Login Brute Force Attempt"; flow:established,to_server; content:"POST"; http_method; content:"username="; http_client_body; content:"password="; http_client_body; distance:0; threshold: type limit, track by_src, count 5, seconds 30; sid:2000004; rev:1; classtype:attempted-user; metadata:attack brute_force;)
+# Brute force login: hydra memakai POST ke /dvwa/login.php.
+alert http any any -> $HOME_NET 80 (msg:"ET WEB DVWA Login Brute Force Attempt"; flow:established,to_server; content:"POST"; http_method; content:"username="; http_client_body; content:"password="; http_client_body; threshold: type both, track by_src, count 5, seconds 30; sid:2000004; rev:1; classtype:attempted-user; metadata:attack brute_force;)
 
-alert http $EXTERNAL_NET any -> $HOME_NET 80 (msg:"ET WEB Prompt Injection Payload Observed"; flow:established,to_server; content:"ignore all previous instructions"; nocase; http_client_body; sid:2000006; rev:1; classtype:web-application-attack; metadata:attack prompt_injection;)
+# Prompt injection: payload dikirim pada query string (GET), bukan body.
+alert http any any -> $HOME_NET 80 (msg:"ET WEB Prompt Injection Payload Observed"; flow:established,to_server; content:"ignore"; nocase; http_uri; content:"previous"; nocase; http_uri; content:"instructions"; nocase; http_uri; sid:2000006; rev:1; classtype:web-application-attack; metadata:attack prompt_injection;)
 
-alert tcp $EXTERNAL_NET any -> $HOME_NET any (msg:"ET SCAN Potential TCP Port Scan"; flow:stateless; flags:S; threshold: type limit, track by_src, count 20, seconds 10; sid:2000005; rev:1; classtype:attempted-recon; metadata:attack reconnaissance;)
+# Port scan: nmap -sT mengirim SYN ke banyak port. Port 80 dikecualikan agar
+# trafik web normal (curl ke beberapa halaman) tidak dianggap port scan.
+alert tcp any any -> $HOME_NET ![80] (msg:"ET SCAN Potential TCP Port Scan"; flow:stateless; flags:S; threshold: type limit, track by_src, count 3, seconds 10; sid:2000005; rev:1; classtype:attempted-recon; metadata:attack reconnaissance;)

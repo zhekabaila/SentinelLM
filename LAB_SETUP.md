@@ -36,6 +36,14 @@ http + flow). Tidak perlu `suricata-update` untuk demo karena rules sudah lokal.
 Bila ingin ruleset ET Open penuh, jalankan `suricata-update` di dalam image lalu
 tambahkan rule-file.
 
+> **Catatan sumber rule:** rule lokal memakai sumber `any`, bukan
+> `$EXTERNAL_NET`. Penyerang (`172.28.0.10`) dan target (`172.28.0.20`) sama-sama
+> berada di `HOME_NET=172.28.0.0/24`, sehingga rule
+> `$EXTERNAL_NET -> $HOME_NET` tidak akan pernah cocok. Destination tetap
+> dibatasi `$HOME_NET` agar hanya trafik menuju lab yang diperiksa. Rule port
+> scan juga mengecualikan port 80 agar trafik web normal tidak menjadi false
+> positive.
+
 **Menjalankan (host):**
 
 ```bash
@@ -45,6 +53,22 @@ docker compose -f lab/docker-compose.yml up -d --build
 `eve.json` dan `attack_log.jsonl` ditulis ke `data/raw/` pada host (volume
 `../data/raw:/data`). DVWA tersedia di `http://127.0.0.1:8080`. Port host
 di-bind ke `127.0.0.1` agar tidak terbuka ke jaringan lain.
+
+### 1.1 Menyiapkan database DVWA (sekali per lab baru)
+
+Aplikasi DVWA pada image ini dilayani di **root** (`http://172.28.0.20/`,
+`/login.php`, `/vulnerabilities/...`), bukan di `/dvwa/`. Sebelum skenario
+dijalankan, buat database dan verifikasi login:
+
+```bash
+docker compose -f lab/docker-compose.yml exec \
+  -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/setup_dvwa.sh
+```
+
+Skrip mencetak `Database DVWA dibuat/di-reset.` dan
+`Login DVWA sebagai 'admin': HTTP 200` bila berhasil. Skrip SQLi/XSS/prompt
+injection memakai helper `_dvwa.sh` untuk login (`admin`/`password`) dan
+mengirim cookie sesi, sehingga sqlmap benar-benar mencapai halaman rentan.
 
 ## 2. Pengaman Skrip Serangan (wajib)
 

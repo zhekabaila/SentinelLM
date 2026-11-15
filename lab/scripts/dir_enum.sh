@@ -14,11 +14,12 @@ if [ ! -r "$WORDLIST" ]; then
   WORDLIST="$SCRIPT_DIR/../wordlists/paths.txt"
 fi
 
-echo "[S4] Directory enumeration ke http://$TARGET/dvwa/ ($WORDLIST)"
+# DVWA pada image ini dilayani di root web (bukan /dvwa/).
+echo "[S4] Directory enumeration ke http://$TARGET/ ($WORDLIST)"
 while IFS= read -r path; do
   [ -z "$path" ] && continue
   curl -s -o /dev/null -w "%{http_code} %{url_effective}\n" \
-    "http://$TARGET/dvwa/$path" 2>/dev/null || true
+    "http://$TARGET/$path" 2>/dev/null || true
 done < "$WORDLIST"
 
 log_run "direnum-$(date +%s)" "web_dir_enum" "low" "curl" \

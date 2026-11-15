@@ -15,7 +15,7 @@ from soc_assistant.db import repo
 from soc_assistant.db.schema import get_connection
 from soc_assistant.grouping import persist_groups
 from soc_assistant.ingest import ingest_file
-from soc_assistant.llm.ollama_client import OllamaClient
+from soc_assistant.llm.factory import create_client, provider_label
 from soc_assistant.triage.service import as_enrichment, triage_batch, triage_group
 
 router = APIRouter()
@@ -218,12 +218,15 @@ def health(conn: sqlite3.Connection = Depends(get_db)):
     except Exception as exc:
         database = {"ok": False, "error": str(exc)}
 
-    ollama = OllamaClient().check_health()
-    healthy = bool(database.get("ok") and ollama.get("ok"))
+    llm = create_client().check_health()
+    healthy = bool(database.get("ok") and llm.get("ok"))
     return {
         "status": "ok" if healthy else "degraded",
         "database": database,
-        "ollama": ollama,
+        "provider": provider_label(),
+        "llm": llm,
+        # Nama lama dipertahankan agar klien yang sudah ada tidak rusak.
+        "ollama": llm,
         "enrichment": as_enrichment(settings.ENRICHMENT),
         "prompt_version": settings.PROMPT_VERSION,
     }

@@ -28,7 +28,7 @@ from soc_assistant.db.schema import get_connection, init_db  # noqa: E402
 from soc_assistant.eval.metrics import flatten_metrics  # noqa: E402
 from soc_assistant.grouping import persist_groups  # noqa: E402
 from soc_assistant.ingest import ingest_file  # noqa: E402
-from soc_assistant.llm.ollama_client import OllamaClient  # noqa: E402
+from soc_assistant.llm.factory import create_client, provider_label  # noqa: E402
 from soc_assistant.triage.service import as_enrichment, triage_batch, triage_group  # noqa: E402
 
 SEVERITY_ORDER = ["info", "low", "medium", "high", "critical"]
@@ -80,6 +80,11 @@ def severity_badge(value) -> str:
         f"<span style='background:{color};color:#0b1120;padding:2px 8px;"
         f"border-radius:8px;font-weight:600'>{value}</span>"
     )
+
+
+def current_provider() -> str:
+    """Provider LLM yang dipilih di sidebar (default dari ``.env``)."""
+    return st.session_state.get("llm_provider", settings.LLM_PROVIDER)
 
 
 # ---------------------------------------------------------------------------
@@ -159,21 +164,27 @@ def page_overview(conn) -> None:
         st.caption("Split belum dibekukan.")
 
     st.subheader("Status layanan")
-    health = OllamaClient().check_health()
+    provider = current_provider()
+    st.caption(f"Provider aktif: `{provider_label(provider)}`")
+    health = create_client(provider=provider).check_health()
     if health.get("ok"):
         if health.get("model_available"):
-            st.success(f"Ollama aktif dan model `{settings.OLLAMA_MODEL}` tersedia.")
+            st.success(f"Provider `{provider_label(provider)}` aktif dan model tersedia.")
         else:
             st.warning(
-                f"Ollama aktif, tetapi model `{settings.OLLAMA_MODEL}` tidak ada. "
+                f"Provider `{provider_label(provider)}` aktif, tetapi model tidak ada. "
                 f"Tersedia: {', '.join(health.get('models', [])) or '-'}"
             )
     else:
-        st.error(f"Ollama tidak terjangkau: {health.get('error', 'unknown')}")
+        st.error(
+            f"Provider `{provider_label(provider)}` tidak terjangkau: "
+            f"{health.get('error', 'unknown')}"
+        )
 
 
 def page_groups(conn) -> None:
     st.header("Grup alert & triase")
+    provider = current_provider()
 
     with st.expander("Filter", expanded=True):
         col1, col2, col3 = st.columns(3)
@@ -259,7 +270,8 @@ def page_groups(conn) -> None:
             st.markdown(
                 f"**Ground truth:** {severity_badge(label['gt_severity'])} "
                 f"· attack={label['gt_is_attack']} · {label['gt_attack_type']} "
-                f"· split={label['split']} · sumber={label['label_source']}"
+                f"· split={label['split']} · sumber={label['label_source']}",
+                unsafe_allow_html=True,
             )
         alerts = repo.get_group_alerts(conn, group_id)
         with st.expander(f"Alert mentah ({len(alerts)})", expanded=False):
@@ -272,13 +284,14 @@ def page_groups(conn) -> None:
         )
         force = st.checkbox("Paksa ulang (abaikan cache)", value=False)
         if st.button("Jalankan triase", type="primary"):
-            with st.spinner("Memanggil Ollama..."):
+            with st.spinner(f"Memanggil {provider_label(provider)}..."):
                 try:
                     result = triage_group(
                         conn,
                         group_id,
                         enrichment=enrichment,
                         force=force,
+                        provider=provider,
                     )
                     st.success(
                         f"Selesai {'(cache)' if result.get('cached') else ''} "
@@ -295,7 +308,8 @@ def page_groups(conn) -> None:
                 f"**Kategori:** `{triage['attack_category']}`  \n"
                 f"**Confidence:** {triage['confidence']}  \n"
                 f"**Model:** `{triage['model']}` · prompt `{triage['prompt_version']}` "
-                f"· enrichment {triage['enrichment']}"
+                f"· enrichment {triage['enrichment']}",
+                unsafe_allow_html=True,
             )
             st.markdown(f"**Ringkasan:** {triage['summary']}")
             st.markdown(f"**Alasan:** {triage['reasoning']}")
@@ -466,6 +480,7 @@ def page_evaluation(conn) -> None:
 
 def page_replay(conn) -> None:
     st.header("Replay & ingest")
+    provider = current_provider()
     st.write(
         "Muat file EVE JSON/JSONL ke database, hitung grup, lalu triase. "
         "Cocok untuk demo tanpa menjalankan lab Docker."
@@ -493,10 +508,11 @@ def page_replay(conn) -> None:
                     count = persist_groups(conn)
                     st.success(f"Grouping: {count} grup")
                 if triage_after:
-                    with st.spinner("Memanggil Ollama untuk triase..."):
+                    with st.spinner(f"Memanggil {provider_label(provider)} untuk triase..."):
                         result = triage_batch(
                             conn,
                             limit=int(limit) or None,
+                            provider=provider,
                         )
                         st.success(
                             f"Triase: {result['processed']} grup diproses, "
@@ -517,8 +533,13 @@ def page_replay(conn) -> None:
     st.subheader("Konfigurasi aktif")
     st.json(
         {
+            "provider": settings.llm_provider(current_provider()),
             "ollama_url": settings.OLLAMA_URL,
-            "model": settings.OLLAMA_MODEL,
+            "ollama_model": settings.OLLAMA_MODEL,
+            "llm_base_url": settings.LLM_BASE_URL,
+            "llm_model": settings.LLM_MODEL,
+            "llm_api_key_set": bool(settings.LLM_API_KEY),
+            "model": settings.default_model(current_provider()),
             "prompt_version": settings.PROMPT_VERSION,
             "enrichment": as_enrichment(settings.ENRICHMENT),
             "group_window_seconds": settings.GROUP_WINDOW_SECONDS,
@@ -536,9 +557,32 @@ def main() -> None:
         layout="wide",
     )
     st.title("🛡️ SOC Assistant")
+
+    with st.sidebar:
+        st.subheader("Provider LLM")
+        labels = {
+            f"Ollama lokal ({settings.OLLAMA_MODEL})": "ollama",
+            f"Cloud OpenAI-compatible ({settings.LLM_MODEL})": "openai_compat",
+        }
+        values = list(labels.values())
+        default_value = settings.llm_provider()
+        default_index = values.index(default_value) if default_value in values else 0
+        selected = st.radio(
+            "Pilih provider",
+            list(labels.keys()),
+            index=default_index,
+            help="Ubah di .env (LLM_PROVIDER) untuk menjadikan pilihan ini default.",
+        )
+        st.session_state["llm_provider"] = labels[selected]
+        if labels[selected] == "openai_compat":
+            if settings.LLM_API_KEY:
+                st.caption("API key: terisi dari `.env`.")
+            else:
+                st.warning("`LLM_API_KEY` belum diset di `.env`.")
+
     st.caption(
-        "Triase alert Suricata berbasis LLM lokal (Ollama) — "
-        f"model `{settings.OLLAMA_MODEL}`, prompt `{settings.PROMPT_VERSION}`"
+        f"Triase alert Suricata berbasis LLM — provider "
+        f"`{provider_label(current_provider())}`, prompt `{settings.PROMPT_VERSION}`"
     )
 
     conn = get_db()

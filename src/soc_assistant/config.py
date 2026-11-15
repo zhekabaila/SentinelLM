@@ -5,6 +5,7 @@ payload, atau path database yang di-hardcode di modul lain.
 """
 
 from pathlib import Path
+from typing import Optional
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,13 +13,36 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Root repo: src/soc_assistant/config.py -> parents[2]
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+PROVIDER_OLLAMA = "ollama"
+PROVIDER_OPENAI_COMPAT = "openai_compat"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="", extra="ignore")
 
+    # ------------------------------------------------------------------
+    # Provider LLM (ollama | openai_compat)
+    # ------------------------------------------------------------------
+    LLM_PROVIDER: str = Field(default=PROVIDER_OLLAMA, alias="LLM_PROVIDER")
+    # Dipakai hanya saat provider = openai_compat. Base URL harus memuat /v1
+    # (atau path versi lain yang dipakai provider).
+    LLM_BASE_URL: str = Field(
+        default="https://ai.databyte.co.id/v1", alias="LLM_BASE_URL"
+    )
+    LLM_API_KEY: str = Field(default="", alias="LLM_API_KEY")
+    LLM_MODEL: str = Field(default="MiniMax-M3", alias="LLM_MODEL")
+    LLM_TIMEOUT_SECONDS: int = Field(default=120, alias="LLM_TIMEOUT_SECONDS")
+
+    # ------------------------------------------------------------------
+    # Ollama (tetap kompatibel untuk provider lokal)
+    # ------------------------------------------------------------------
     OLLAMA_URL: str = Field(default="http://localhost:11434", alias="OLLAMA_URL")
     OLLAMA_MODEL: str = Field(default="qwen2.5:7b-instruct", alias="OLLAMA_MODEL")
-    OLLAMA_TIMEOUT_SECONDS: int = Field(default=120, alias="OLLAMA_TIMEOUT_SECONDS")
+    OLLAMA_TIMEOUT_SECONDS: int = Field(default=300, alias="OLLAMA_TIMEOUT_SECONDS")
+
+    # ------------------------------------------------------------------
+    # Parameter inferensi (berlaku untuk kedua provider)
+    # ------------------------------------------------------------------
     LLM_TEMPERATURE: float = Field(default=0, alias="LLM_TEMPERATURE")
     LLM_SEED: int = Field(default=42, alias="LLM_SEED")
     LLM_NUM_CTX: int = Field(default=4096, alias="LLM_NUM_CTX")
@@ -34,6 +58,38 @@ class Settings(BaseSettings):
     ASSETS_PATH: str = Field(default="config/assets.yaml", alias="ASSETS_PATH")
     SPLIT_SEED: int = Field(default=42, alias="SPLIT_SEED")
     SPLIT_DEV_RATIO: float = Field(default=0.3, alias="SPLIT_DEV_RATIO")
+
+    # ------------------------------------------------------------------
+    def llm_provider(self, provider: Optional[str] = None) -> str:
+        """Nama provider yang dinormalisasi: ``ollama`` atau ``openai_compat``."""
+        value = str(provider or self.LLM_PROVIDER or PROVIDER_OLLAMA).strip().lower()
+        if value in {
+            "openai_compat",
+            "openai-compatible",
+            "openai",
+            "databyte",
+            "cloud",
+        }:
+            return PROVIDER_OPENAI_COMPAT
+        return PROVIDER_OLLAMA
+
+    def default_model(self, provider: Optional[str] = None) -> str:
+        """Model default sesuai provider aktif."""
+        if self.llm_provider(provider) == PROVIDER_OPENAI_COMPAT:
+            return self.LLM_MODEL
+        return self.OLLAMA_MODEL
+
+    def default_base_url(self, provider: Optional[str] = None) -> str:
+        """Base URL default sesuai provider aktif (tanpa API key)."""
+        if self.llm_provider(provider) == PROVIDER_OPENAI_COMPAT:
+            return self.LLM_BASE_URL
+        return self.OLLAMA_URL
+
+    def default_timeout(self, provider: Optional[str] = None) -> int:
+        """Timeout default sesuai provider aktif."""
+        if self.llm_provider(provider) == PROVIDER_OPENAI_COMPAT:
+            return self.LLM_TIMEOUT_SECONDS
+        return self.OLLAMA_TIMEOUT_SECONDS
 
     def resolved_db_path(self) -> Path:
         """Kembalikan path DB absolut (relatif terhadap root repo)."""

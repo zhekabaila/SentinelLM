@@ -56,7 +56,8 @@ def root() -> dict[str, object]:
         "message": "SOC Assistant API",
         "version": "0.1.0",
         "docs": "/docs",
-        "model": settings.OLLAMA_MODEL,
+        "model": settings.default_model(),
+        "provider": settings.llm_provider(),
         "prompt_version": settings.PROMPT_VERSION,
         "enrichment": settings.ENRICHMENT,
     }

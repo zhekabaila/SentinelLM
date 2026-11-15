@@ -2,16 +2,25 @@
 
 ## 1. Model
 
-| Peran | Model Ollama | Catatan |
-|---|---|---|
-| **Utama** | `qwen2.5:7b-instruct` | Evaluasi final dan demo |
-| Pembanding | `llama3.1:8b` | Perbandingan model (belum dijalankan di mesin ini) |
-| Ringan | `qwen2.5:3b-instruct` | Pengembangan cepat / uji batas perangkat keras |
+Provider dipilih lewat `.env` (`LLM_PROVIDER`):
 
-Nama model diambil dari `.env` (`OLLAMA_MODEL`). Verifikasi dengan `ollama list`.
-Jika tag tidak ditemukan, tanyakan ke manusia, jangan menebak model lain.
+| Provider | Variabel model | Default | Catatan |
+|---|---|---|---|
+| `ollama` (lokal) | `OLLAMA_MODEL` | `qwen2.5:7b-instruct` | Evaluasi final dan demo luring |
+| `openai_compat` (cloud) | `LLM_MODEL` | `MiniMax-M3` | API OpenAI-compatible, mis. `ai.databyte.co.id` |
 
-## 2. Pemanggilan Ollama
+Model Ollama pembanding: `llama3.1:8b` (belum dijalankan di mesin ini) dan
+`qwen2.5:3b-instruct` (pengembangan cepat). Untuk provider cloud, daftar model
+yang tersedia dapat dilihat di dashboard provider atau `GET {LLM_BASE_URL}/models`.
+Jangan menebak ID model; verifikasi dulu.
+
+## 2. Pemanggilan Provider
+
+Kontrak klien ada di `llm/base.py` (`LLMClient`). Dua implementasi:
+`llm/ollama_client.py` dan `llm/openai_compat_client.py`. `llm/factory.py`
+memilih implementasi berdasarkan `LLM_PROVIDER`.
+
+### 2.1 Ollama (lokal)
 
 Endpoint `POST {OLLAMA_URL}/api/chat` dengan **structured output** (parameter
 `format` berisi JSON Schema dari Pydantic).
@@ -34,10 +43,41 @@ payload = {
 }
 ```
 
-Aturan klien (`llm/ollama_client.py`, implementasi kanonik):
-- Timeout dari `OLLAMA_TIMEOUT_SECONDS`.
+### 2.2 OpenAI-compatible (cloud)
+
+Endpoint `POST {LLM_BASE_URL}/chat/completions` dengan header
+`Authorization: Bearer {LLM_API_KEY}`. API key **hanya** dibaca dari `.env`;
+tidak boleh masuk database, log, atau `raw_response`.
+
+```python
+payload = {
+    "model": settings.LLM_MODEL,
+    "messages": [
+        {"role": "system", "content": system_prompt + "\n\nSKEMA JSON ..."},  # skema eksplisit
+        {"role": "user",   "content": user_prompt},
+    ],
+    "temperature": settings.LLM_TEMPERATURE,  # 0
+    "max_tokens": settings.LLM_NUM_PREDICT,
+    "stream": False,
+    "response_format": {"type": "json_object"},  # bila didukung
+}
+```
+
+- **`response_format` opsional.** Jika provider menolak (HTTP 400/404/422/501),
+  klien mencatat peringatan di log, membuang `response_format`, lalu retry
+  dengan skema JSON di system prompt saja.
+- **Rate limit 429:** retry dengan backoff eksponensial (maksimum 30 detik),
+  menghormati header `Retry-After` bila ada.
+- **Timeout:** dicatat sebagai `raw_response` dan dihitung gagal.
+- **Penolakan konten** (`refusal` / `finish_reason=content_filter`): alasan
+  disimpan sebagai `raw_response`, `valid_json=0`.
+- **Seed:** provider cloud belum tentu mendukung `seed`; determinisme
+  mengandalkan `temperature=0` dan dicatat sebagai keterbatasan di laporan.
+
+### 2.3 Aturan retry dan penyimpanan (kedua provider)
+
 - **Maksimal 3 percobaan** = 1 percobaan awal + **2 retry**. Retry dilakukan jika:
-  JSON tidak valid, validasi Pydantic gagal, timeout, atau HTTP error.
+  JSON tidak valid, validasi Pydantic gagal, timeout, HTTP error, atau 429.
 - Pada retry, kirim pesan tambahan: "Keluaran sebelumnya tidak valid. Balas hanya
   JSON sesuai skema."
 - `latency_ms` = total waktu seluruh percobaan.
@@ -45,6 +85,8 @@ Aturan klien (`llm/ollama_client.py`, implementasi kanonik):
   gagal: `valid_json=0`, `verdict`/`severity`/`attack_category` = `NULL`.
 - Saat evaluasi, hasil kosong dihitung **salah** (bukan dibuang), agar tidak
   menggelembungkan metrik.
+- `eval_runs.config_json` menyimpan `provider`, `base_url` (tanpa API key),
+  `model`, dan `prompt_version`.
 
 ## 3. Skema Keluaran (Pydantic)
 

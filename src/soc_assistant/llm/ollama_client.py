@@ -1,4 +1,4 @@
-"""Klien Ollama kanonik dengan structured output, retry, dan timeout."""
+"""Klien Ollama lokal (``POST /api/chat``) dengan retry dan validasi."""
 
 from __future__ import annotations
 
@@ -7,18 +7,18 @@ import time
 from typing import Any, Optional
 
 import httpx
-from pydantic import ValidationError
 
 from soc_assistant.config import settings
+from soc_assistant.llm.base import CORRECTION_MESSAGE, BaseLLMClient
 from soc_assistant.triage.schema import TriageOutput
 
-CORRECTION_MESSAGE = (
-    "Keluaran sebelumnya tidak valid. Balas hanya JSON sesuai skema."
-)
+__all__ = ["CORRECTION_MESSAGE", "OllamaClient"]
 
 
-class OllamaClient:
-    """Klien `POST /api/chat` Ollama."""
+class OllamaClient(BaseLLMClient):
+    """Klien ``POST /api/chat`` Ollama."""
+
+    provider = "ollama"
 
     def __init__(
         self,
@@ -73,52 +73,6 @@ class OllamaClient:
         if isinstance(content, (dict, list)):
             return json.dumps(content, ensure_ascii=False)
         return "" if content is None else str(content)
-
-    @staticmethod
-    def parse_content(content: str) -> Optional[TriageOutput]:
-        """Parse konten JSON menjadi ``TriageOutput`` atau ``None``."""
-        if not content:
-            return None
-        try:
-            parsed = json.loads(content)
-        except (json.JSONDecodeError, ValueError):
-            return None
-        if not isinstance(parsed, dict):
-            return None
-        try:
-            return TriageOutput.model_validate(parsed)
-        except ValidationError:
-            return None
-
-    @staticmethod
-    def _result_dict(parsed: TriageOutput) -> dict[str, Any]:
-        return {
-            "verdict": parsed.verdict,
-            "severity": parsed.severity,
-            "attack_category": parsed.attack_category,
-            "confidence": parsed.confidence,
-            "summary": parsed.summary,
-            "reasoning": parsed.reasoning,
-            "indicators": list(parsed.indicators),
-            "recommended_actions": list(parsed.recommended_actions),
-            "valid_json": 1,
-            "inconsistent": 0,
-        }
-
-    @staticmethod
-    def _empty_result() -> dict[str, Any]:
-        return {
-            "verdict": None,
-            "severity": None,
-            "attack_category": None,
-            "confidence": None,
-            "summary": None,
-            "reasoning": None,
-            "indicators": None,
-            "recommended_actions": None,
-            "valid_json": 0,
-            "inconsistent": 0,
-        }
 
     # ------------------------------------------------------------------
     def triage(
@@ -194,7 +148,11 @@ class OllamaClient:
             with httpx.Client(timeout=3) as client:
                 response = client.get(f"{self.base_url}/api/tags")
             if response.status_code != 200:
-                return {"ok": False, "error": f"HTTP {response.status_code}"}
+                return {
+                    "ok": False,
+                    "provider": self.provider,
+                    "error": f"HTTP {response.status_code}",
+                }
             names = {
                 item.get("name")
                 for item in (response.json().get("models") or [])
@@ -202,8 +160,9 @@ class OllamaClient:
             }
             return {
                 "ok": True,
+                "provider": self.provider,
                 "model_available": self.model in names,
                 "models": sorted(name for name in names if name),
             }
         except Exception as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "provider": self.provider, "error": str(exc)}

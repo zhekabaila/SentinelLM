@@ -78,12 +78,13 @@ def cmd_triage(args) -> int:
     try:
         result = triage_batch(
             conn,
-            model=args.model,
+            model=args.model or settings.default_model(args.provider),
             prompt_version=args.prompt_version,
             enrichment=args.enrichment,
             split=None if args.split == "all" else args.split,
             limit=args.limit,
             force=args.force,
+            provider=args.provider,
         )
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
@@ -155,9 +156,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db", default=None)
     p.set_defaults(func=cmd_split)
 
-    p = sub.add_parser("triage", help="Triase grup dengan Ollama")
+    p = sub.add_parser("triage", help="Triase grup dengan provider LLM aktif")
     p.add_argument("--split", choices=["dev", "test", "all"], default="all")
-    p.add_argument("--model", default=settings.OLLAMA_MODEL)
+    p.add_argument(
+        "--provider",
+        default=settings.LLM_PROVIDER,
+        help="ollama (lokal) atau openai_compat (cloud)",
+    )
+    p.add_argument("--model", default=None)
     p.add_argument("--prompt-version", default=settings.PROMPT_VERSION)
     p.add_argument("--enrichment", choices=["on", "off"], default=settings.ENRICHMENT)
     p.add_argument("--limit", type=int, default=None)

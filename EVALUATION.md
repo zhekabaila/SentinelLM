@@ -6,7 +6,7 @@ Bagian ini memenuhi luaran wajib: **precision, recall, F1, serta analisis false 
 
 1. **Dev vs test terpisah.** Penyetelan prompt, rubrik, dan konfigurasi hanya memakai split `dev`. Split `test` dijalankan **sekali per konfigurasi final** dan tidak dipakai untuk menyetel apa pun.
 2. **Hasil kosong dihitung salah.** Jika LLM gagal menghasilkan JSON valid, prediksinya dianggap salah (bukan dibuang).
-3. **Deterministik.** `temperature=0`, `seed=42`. Catat versi Ollama, model, dan prompt di `eval_runs.config_json`.
+3. **Deterministik bila didukung.** `temperature=0`, `seed=42` untuk Ollama. Untuk provider cloud yang tidak mendukung `seed`, andalkan `temperature=0` dan catat keterbatasannya. Catat provider, base URL (tanpa API key), model, dan prompt di `eval_runs.config_json`.
 4. **Satuan evaluasi** = `alert_group` berlabel.
 
 ## 2. Tugas dan Metrik
@@ -49,7 +49,7 @@ LLM harus dibandingkan dengan B1 di T1 dan T2. Jika LLM tidak lebih baik dari B1
 
 | ID | Eksperimen | Variabel | Split |
 |---|---|---|---|
-| E1 | Perbandingan model | `qwen2.5:7b-instruct` vs `llama3.1:8b` vs `qwen2.5:3b-instruct` | test |
+| E1 | Perbandingan model/provider | `ollama:qwen2.5:7b-instruct` vs `ollama:llama3.1:8b` vs `openai_compat:<model>` | test |
 | E2 | Ablasi enrichment | `ENRICHMENT=on` vs `off` (model utama) | test |
 | E3 | Iterasi prompt | v1 → v2 → … | **dev** |
 | E4 | Ketahanan prompt injection | alert uji injeksi | khusus |
@@ -60,9 +60,28 @@ Alur:
 2. Jalankan E1, E2, E5 pada test (masing-masing satu kali).
 3. Jalankan E4.
 
+**E1 lintas provider.** Perbandingan sah selama split, prompt, dan enrichment
+sama. Jalankan tiap konfigurasi sebagai run terpisah, mis.:
+
+```bash
+# lokal
+python -m soc_assistant.eval.run --split test --provider ollama \
+  --model qwen2.5:7b-instruct --prompt-version v1 --enrichment on --name "E1-ollama-qwen7b"
+
+# cloud OpenAI-compatible
+python -m soc_assistant.eval.run --split test --provider openai_compat \
+  --model MiniMax-M3 --prompt-version v1 --enrichment on --name "E1-cloud-minimax"
+```
+
+`reports/model_comparison.csv` menggabungkan metrik semua run. Sumber
+inferensi tiap run (provider/base_url/model/prompt) tercatat di
+`reports/config_<run>.json` dan `eval_runs.config_json`. Jangan membandingkan
+run dengan prompt atau split berbeda.
+
 ## 5. Implementasi (`src/soc_assistant/eval/`)
 
-- `run.py` — CLI: `python -m soc_assistant.eval.run --split test --model <m> --prompt-version v1 --enrichment on --name "E1-qwen7b"`
+- `run.py` — CLI: `python -m soc_assistant.eval.run --split test --provider ollama --model <m> --prompt-version v1 --enrichment on --name "E1-qwen7b"`
+  - `--provider` menerima `ollama` atau `openai_compat`; default dari `.env`.
   - buat baris `eval_runs`, triase semua grup pada split, simpan hasil, hitung metrik, isi `metrics_json`.
 - `metrics.py` — fungsi murni berbasis scikit-learn (`precision_recall_fscore_support`, `confusion_matrix`), diuji dengan data kecil buatan tangan.
 - `baselines.py` — B0, B1, B2.

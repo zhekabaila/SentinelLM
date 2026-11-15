@@ -13,7 +13,7 @@ from soc_assistant.db.schema import get_connection, init_db
 from soc_assistant.enrich import build_context_from_group
 from soc_assistant.eval import evaluate_run
 from soc_assistant.eval.report import write_run_artifacts
-from soc_assistant.llm.ollama_client import OllamaClient
+from soc_assistant.llm.factory import LLMClient, llm_metadata
 from soc_assistant.triage.engine import TriageEngine
 from soc_assistant.triage.service import as_enrichment
 
@@ -25,8 +25,11 @@ def _config(
     prompt_version: str,
     enrichment: str,
     name: str,
+    provider: Optional[str] = None,
 ) -> dict[str, Any]:
     return {
+        # Metadata provider tanpa API key.
+        **llm_metadata(provider),
         "name": name,
         "split": split,
         "model": model,
@@ -38,7 +41,6 @@ def _config(
         "num_predict": settings.LLM_NUM_PREDICT,
         "group_window_seconds": settings.GROUP_WINDOW_SECONDS,
         "payload_max_chars": settings.PAYLOAD_MAX_CHARS,
-        "ollama_url": settings.OLLAMA_URL,
     }
 
 
@@ -67,11 +69,12 @@ def run_evaluation(
     name: Optional[str] = None,
     db_path: Optional[str | Path] = None,
     limit: Optional[int] = None,
-    client: Optional[OllamaClient] = None,
+    client: Optional[LLMClient] = None,
+    provider: Optional[str] = None,
     out_dir: Optional[Path] = None,
 ) -> dict[str, Any]:
     """Triase semua grup berlabel pada split, lalu hitung dan simpan metrik."""
-    model = model or settings.OLLAMA_MODEL
+    model = model or settings.default_model(provider)
     prompt_version = prompt_version or settings.PROMPT_VERSION
     enrichment_flag = as_enrichment(enrichment)
     name = name or f"eval-{split}-{model}-{prompt_version}-{enrichment_flag}"
@@ -94,6 +97,7 @@ def run_evaluation(
             prompt_version=prompt_version,
             enrichment=enrichment_flag,
             name=name,
+            provider=provider,
         )
         run_id = repo.create_eval_run(
             conn,
@@ -107,7 +111,8 @@ def run_evaluation(
         )
 
         engine = TriageEngine(
-            ollama_client=client,
+            client=client,
+            provider=provider,
             prompt_version=prompt_version,
             output_language=settings.OUTPUT_LANGUAGE,
         )
@@ -202,7 +207,12 @@ def evaluate_existing(
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="SOC Assistant - Evaluasi")
     parser.add_argument("--split", choices=["dev", "test"], default="test")
-    parser.add_argument("--model", default=settings.OLLAMA_MODEL)
+    parser.add_argument(
+        "--provider",
+        default=settings.LLM_PROVIDER,
+        help="ollama (lokal) atau openai_compat (cloud)",
+    )
+    parser.add_argument("--model", default=None)
     parser.add_argument("--prompt-version", default=settings.PROMPT_VERSION)
     parser.add_argument("--enrichment", choices=["on", "off"], default=settings.ENRICHMENT)
     parser.add_argument("--name", default=None)
@@ -216,12 +226,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     else:
         output = run_evaluation(
             split=args.split,
-            model=args.model,
+            model=args.model or settings.default_model(args.provider),
             prompt_version=args.prompt_version,
             enrichment=args.enrichment,
             name=args.name,
             db_path=args.db,
             limit=args.limit,
+            provider=args.provider,
         )
 
     metrics = output["metrics"]

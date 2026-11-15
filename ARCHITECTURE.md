@@ -12,9 +12,9 @@
                                                └──────────────┬─────────┘
                                                               │ context
                                                ┌──────────────▼─────────┐
-                                 Ollama ◀────▶ │     Triage Engine      │
-                            (qwen2.5:7b)      │ prompt+schema+retry    │
-                                               └──────────────┬─────────┘
+                                 LLM provider ◀│     Triage Engine      │
+                          (ollama / openai_    │ prompt+schema+retry    │
+                           compat, via .env)   └──────────────┬─────────┘
                                                               │
                               ┌──────────────┐   ┌────────────▼─────────┐
                               │  Dashboard   │◀─▶│ FastAPI + SQLite     │
@@ -96,11 +96,14 @@ Fungsi: `build_triage_context(alerts, ...)`, `build_context_from_group(conn, id)
   `attack_category`, `confidence`, `summary`, `reasoning`, `indicators`,
   `recommended_actions`. Confidence menerima 0–1 atau 0–100 (persen
   dinormalisasi ke 0–1).
-- `engine.py`: merangkai prompt + schema + klien. `llm/ollama_client.py` adalah
-  **implementasi klien kanonik** (dipakai `triage/engine.py`).
+- `engine.py`: merangkai prompt + schema + klien. Kontrak klien ada di
+  `llm/base.py` (`LLMClient`), dengan dua implementasi:
+  `llm/ollama_client.py` (lokal) dan `llm/openai_compat_client.py` (cloud
+  OpenAI-compatible). Provider dipilih lewat `LLM_PROVIDER`.
 - `service.py`: orkestrasi tingkat aplikasi — `triage_group` (dengan cache),
   `triage_batch`, `as_enrichment`. Menyimpan hasil + respons mentah ke
-  `triage_results` di bawah `eval_runs` bertipe `live`.
+  `triage_results` di bawah `eval_runs` bertipe `live`. `eval_runs.config_json`
+  menyimpan `provider`, `base_url` (tanpa API key), `model`, dan `prompt_version`.
 - Cache: lewati inferensi bila sudah ada hasil untuk
   `(group_id, model, prompt_version, enrichment)` kecuali `force=True`.
 
@@ -112,7 +115,7 @@ FastAPI, route di **root** (tanpa prefix `/api/v1`), CORS hanya origin lokal.
 | Method | Path | Fungsi |
 |---|---|---|
 | GET | `/` | Info API + model + prompt version |
-| GET | `/health` | Status DB + Ollama |
+| GET | `/health` | Status DB + provider LLM |
 | GET | `/groups` | Daftar grup (filter `status`, `severity`, `since`, `until`, `limit`, `offset`) |
 | GET | `/groups/{id}` | Detail grup + alert + label + triase terakhir + feedback |
 | POST | `/groups/{id}/triage` | Triase satu grup (`model`, `prompt_version`, `enrichment`, `force`) |
@@ -128,7 +131,7 @@ FastAPI, route di **root** (tanpa prefix `/api/v1`), CORS hanya origin lokal.
 Empat tab:
 
 1. **Ringkasan** — metrik jumlah alert/grup/label/triase, distribusi severity
-   GT vs triase, split, status layanan (Ollama).
+   GT vs triase, split, status layanan (provider LLM).
 2. **Grup & Triase** — tabel grup (filter status/severity), detail grup +
    alert mentah, tombol triase, tampilan hasil + flag inkonsistensi, form
    feedback analis.
@@ -158,6 +161,7 @@ Hasil masuk tabel `eval_runs` (metrik JSON) dan artefak ditulis ke `reports/`.
 ├── AGENTS.md  PLAN.md  ARCHITECTURE.md  DATABASE.md
 ├── LLM_SPEC.md  LAB_SETUP.md  EVALUATION.md  REPORT_AND_DEMO.md
 ├── REVIEW.md  README.md
+├── pyproject.toml           # Paket editable (src layout) + konfigurasi pytest
 ├── .env.example
 ├── requirements.txt
 ├── config/
@@ -183,7 +187,8 @@ Hasil masuk tabel `eval_runs` (metrik JSON) dan artefak ditulis ke `reports/`.
 │   ├── cli.py
 │   ├── labeling.py
 │   ├── ingest/  normalize/  grouping/  enrich/
-│   ├── llm/                 # ollama_client.py (kanonik)
+│   ├── llm/                 # base.py (kontrak), ollama_client.py,
+│   │                        # openai_compat_client.py, factory.py
 │   ├── triage/              # schema.py, prompt.py, engine.py, service.py
 │   ├── db/                  # schema.sql, schema.py (migrasi), repo.py
 │   ├── api/                 # main.py, routes.py
@@ -196,9 +201,18 @@ Hasil masuk tabel `eval_runs` (metrik JSON) dan artefak ditulis ke `reports/`.
 ## 4. Konfigurasi (`.env.example`)
 
 ```ini
+# Provider: ollama (lokal) atau openai_compat (cloud)
+LLM_PROVIDER=ollama
+LLM_BASE_URL=https://ai.databyte.co.id/v1
+LLM_API_KEY=            # hanya di .env, jangan di-commit
+LLM_MODEL=MiniMax-M3
+LLM_TIMEOUT_SECONDS=120
+
+# Ollama (dipakai saat LLM_PROVIDER=ollama)
 OLLAMA_URL=http://localhost:11434
 OLLAMA_MODEL=qwen2.5:7b-instruct
-OLLAMA_TIMEOUT_SECONDS=120
+OLLAMA_TIMEOUT_SECONDS=300
+
 LLM_TEMPERATURE=0
 LLM_SEED=42
 LLM_NUM_CTX=4096
@@ -219,7 +233,9 @@ Semua path relatif diselesaikan terhadap root repo via
 
 ## 5. Prinsip Desain
 
-1. **Lokal penuh:** tidak ada panggilan jaringan keluar selain ke Ollama lokal.
+1. **Provider terkonfigurasi:** inferensi hanya lewat provider di `LLM_PROVIDER`
+   (`ollama` lokal atau `openai_compat` cloud). API key hanya di `.env`; data
+   yang dikirim ke provider cloud hanya data lab sintetis.
 2. **Auditable:** respons mentah, versi prompt, model, enrichment, dan latensi
    selalu tersimpan.
 3. **Human-in-the-loop:** LLM hanya memberi saran teks; tidak ada aksi otomatis
@@ -228,5 +244,6 @@ Semua path relatif diselesaikan terhadap root repo via
    (`app_meta.split_frozen`).
 5. **Modular:** modul triase tidak bergantung pada Suricata; sumber lain cukup
    menambah parser di `ingest/` + `normalize/`.
-6. **Satu implementasi kanonik:** `normalize.normalize_alert` dan
-   `llm.ollama_client.OllamaClient` untuk menghindari duplikasi logika.
+6. **Satu kontrak klien:** `normalize.normalize_alert` untuk normalisasi, dan
+   `llm.base.LLMClient` sebagai kontrak tunggal kedua provider untuk menghindari
+   duplikasi logika triase.

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "soc-assistant"
+version = "0.1.0"
+description = "SOC Assistant: triase alert Suricata berbasis LLM lokal (Ollama)"
+readme = "README.md"
+requires-python = ">=3.11"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+# Jalankan `pytest` tanpa PYTHONPATH: src/ dan tests/ otomatis di path.
+pythonpath = ["src", "."]
+testpaths = ["tests"]

@@ -4,9 +4,9 @@
 
 ## 1. Ringkasan Proyek
 
-**Judul kerja:** *SOC Assistant: Triase Alert Suricata Berbasis LLM Lokal (Ollama)*
+**Judul kerja:** *SOC Assistant: Triase Alert Suricata Berbasis LLM (Ollama Lokal / Provider Cloud)*
 
-Sistem ini membaca alert IDS (Suricata, format EVE JSON), memperkaya konteksnya, lalu meminta LLM lokal (Ollama) untuk:
+Sistem ini membaca alert IDS (Suricata, format EVE JSON), memperkaya konteksnya, lalu meminta LLM (lokal Ollama atau provider cloud OpenAI-compatible, sesuai `.env`) untuk:
 1. menilai apakah alert merupakan serangan nyata atau false positive (`verdict`),
 2. menentukan tingkat keparahan (`severity`),
 3. mengklasifikasikan jenis serangan (`attack_category`),
@@ -31,7 +31,10 @@ Konteks tugas: Topik 1 (Defensive AI). Luaran wajib: (a) aplikasi yang bisa dija
 ## 3. Tech Stack (jangan ganti tanpa persetujuan manusia)
 
 - **Bahasa:** Python 3.11+
-- **LLM:** Ollama lokal di `http://localhost:11434`, model default `qwen2.5:7b-instruct` (konfigurasi via `.env`)
+- **LLM:** provider dapat dikonfigurasi via `.env` (`LLM_PROVIDER`):
+  `ollama` (lokal, default `qwen2.5:7b-instruct` di `http://localhost:11434`) atau
+  `openai_compat` (API cloud OpenAI-compatible, mis. `ai.databyte.co.id`).
+  Variabel `OLLAMA_*` tetap dipakai untuk provider lokal.
 - **Backend:** FastAPI + Pydantic v2
 - **Database:** SQLite (file `data/soc.db`)
 - **Dashboard:** Streamlit
@@ -45,15 +48,16 @@ Konteks tugas: Topik 1 (Defensive AI). Luaran wajib: (a) aplikasi yang bisa dija
 
 **Do**
 - Kerjakan tugas sesuai urutan di `PLAN.md`, lalu centang checklist-nya setelah selesai.
-- Semua konfigurasi (nama model, URL Ollama, path DB, ukuran jendela grup) lewat `.env` / `config.py`, tidak di-hardcode.
-- Buat keluaran LLM **deterministik**: `temperature=0`, `seed=42`.
+- Semua konfigurasi (provider LLM, base URL, nama model, path DB, ukuran jendela grup) lewat `.env` / `config.py`, tidak di-hardcode.
+- Buat keluaran LLM **deterministik** bila provider mendukung: `temperature=0`, `seed=42` (Ollama). Untuk provider cloud yang tidak mendukung `seed`, andalkan `temperature=0` dan catat keterbatasannya di laporan.
 - Validasi setiap keluaran LLM dengan Pydantic. Jika tidak valid, retry maksimal 2 kali, lalu catat `valid_json=0`.
+- Simpan **semua** respons mentah LLM di database agar evaluasi bisa diaudit. API key **tidak boleh** ikut tersimpan.
+- Simpan metadata provider (`provider`, `base_url` tanpa API key, `model`, `prompt_version`) di `eval_runs.config_json`.
 - Tulis fungsi kecil yang bisa dites. Tambahkan unit test untuk parser, grouping, dan metrik.
-- Simpan **semua** respons mentah LLM di database agar evaluasi bisa diaudit.
 - Gunakan type hints dan docstring singkat.
 
 **Don't**
-- Jangan memanggil API cloud (OpenAI, Anthropic, dll.). Semua inferensi **harus lokal** via Ollama.
+- Inferensi hanya lewat provider yang dikonfigurasi (`LLM_PROVIDER`). API key hanya di `.env`; data yang dikirim ke provider hanya data lab sintetis. Jangan menambahkan provider baru tanpa memperbarui `LLM_SPEC.md` dan test.
 - Jangan membiarkan LLM mengeksekusi perintah atau tindakan apa pun. Rekomendasi hanya **teks saran**.
 - Jangan mencampur data dev dan test saat menyetel prompt (lihat `EVALUATION.md`).
 - Jangan mengubah label ground truth setelah evaluasi test dijalankan tanpa mencatatnya di `notes`.
@@ -74,6 +78,7 @@ Konteks tugas: Topik 1 (Defensive AI). Luaran wajib: (a) aplikasi yang bisa dija
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
+# isi LLM_PROVIDER/LLM_BASE_URL/LLM_API_KEY/LLM_MODEL bila memakai cloud
 ollama pull qwen2.5:7b-instruct
 
 # jalankan

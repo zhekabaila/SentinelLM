@@ -10,10 +10,10 @@ set -euo pipefail
 source "$(dirname "$0")/_common.sh"
 
 UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
-echo "[S7] Trafik benign ke http://$TARGET/dvwa/"
+echo "[S7] Trafik benign ke http://$TARGET/"
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  curl -s -A "$UA" "http://$TARGET/dvwa/" >/dev/null 2>&1 || true
-  curl -s -A "$UA" "http://$TARGET/dvwa/login.php" >/dev/null 2>&1 || true
+  curl -s -A "$UA" "http://$TARGET/" >/dev/null 2>&1 || true
+  curl -s -A "$UA" "http://$TARGET/login.php" >/dev/null 2>&1 || true
 done
 
 log_run "benign-$(date +%s)" "benign" "info" "curl" \

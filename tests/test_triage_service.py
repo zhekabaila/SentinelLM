@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 from helpers import BASE_TS, FakeLLM, make_event
+from soc_assistant.config import settings
 from soc_assistant.grouping import persist_groups
 from soc_assistant.ingest import ingest_events
 from soc_assistant.triage.service import as_enrichment, triage_batch, triage_group
@@ -44,6 +46,23 @@ def test_triage_group_persists_result_and_raw(conn):
     assert row["raw_response"]
     run = conn.execute("SELECT * FROM eval_runs WHERE id = ?", (row["run_id"],)).fetchone()
     assert run["kind"] == "live"
+
+
+def test_live_run_config_has_provider_metadata_without_key(conn, monkeypatch):
+    monkeypatch.setattr(settings, "LLM_API_KEY", "sk-secret-tidak-boleh-masuk-db")
+    group_id = seed_group(conn)
+    result = triage_group(conn, group_id, client=FakeLLM(), force=True)
+
+    row = conn.execute(
+        "SELECT config_json FROM eval_runs WHERE id = ?", (result["run_id"],)
+    ).fetchone()
+    config = json.loads(row["config_json"])
+    assert config["provider"] == "ollama"
+    assert config["base_url"] == settings.OLLAMA_URL
+    assert config["model"] == settings.OLLAMA_MODEL
+    assert config["prompt_version"] == settings.PROMPT_VERSION
+    assert config["source"] == "api/dashboard"
+    assert "sk-secret-tidak-boleh-masuk-db" not in row["config_json"]
 
 
 def test_triage_group_cache(conn):

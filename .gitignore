@@ -1,6 +1,14 @@
 .env
 data/soc.db
+data/soc.db-wal
+data/soc.db-shm
 data/raw/*.pcap
+data/raw/eve.json
+data/raw/fast.log
+data/raw/stats.log
 .venv
 __pycache__
+*.py[cod]
+*.egg-info/
+.pytest_cache/
 reports/*.png

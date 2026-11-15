@@ -1,11 +1,11 @@
-"""Triage Engine: konteks -> prompt -> Ollama -> hasil tervalidasi."""
+"""Triage Engine: konteks -> prompt -> LLM (lokal/cloud) -> hasil tervalidasi."""
 
 from __future__ import annotations
 
 from typing import Any, Optional
 
 from soc_assistant.config import settings
-from soc_assistant.llm.ollama_client import OllamaClient
+from soc_assistant.llm.factory import LLMClient, create_client
 from soc_assistant.triage.prompt import load_system_prompt, render_user_prompt
 
 _POSITIVE_FP_SEVERITIES = {"info", "low"}
@@ -21,16 +21,19 @@ def is_inconsistent(
 
 
 class TriageEngine:
-    """Bangun prompt dari TriageContext dan panggil Ollama."""
+    """Bangun prompt dari TriageContext dan panggil provider LLM aktif."""
 
     def __init__(
         self,
-        ollama_client: Optional[OllamaClient] = None,
+        client: Optional[LLMClient] = None,
+        ollama_client: Optional[LLMClient] = None,  # alias lama (backward compat)
+        provider: Optional[str] = None,
         system_prompt: Optional[str] = None,
         output_language: Optional[str] = None,
         prompt_version: Optional[str] = None,
     ) -> None:
-        self.ollama_client = ollama_client or OllamaClient()
+        self.llm_client = client or ollama_client or create_client(provider=provider)
+        self.ollama_client = self.llm_client  # nama lama dipertahankan
         self.prompt_version = prompt_version or settings.PROMPT_VERSION
         self.output_language = output_language or settings.OUTPUT_LANGUAGE
         self.system_prompt = system_prompt or load_system_prompt(
@@ -45,7 +48,7 @@ class TriageEngine:
     ) -> dict[str, Any]:
         """Triase satu konteks dan kembalikan hasil + metadata."""
         user_prompt = self.render_user_prompt(context)
-        result = self.ollama_client.triage(
+        result = self.llm_client.triage(
             self.system_prompt, user_prompt, model=model
         )
         result["inconsistent"] = int(

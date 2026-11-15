@@ -46,7 +46,10 @@ def main() -> int:
     )
 
     engine = TriageEngine()
-    print(f"Model: {settings.OLLAMA_MODEL} | prompt: {settings.PROMPT_VERSION}")
+    print(
+        f"Provider: {settings.llm_provider()} | model: {settings.default_model()} "
+        f"| prompt: {settings.PROMPT_VERSION}"
+    )
     print(f"Alert: {alert['signature']} dari {alert['src_ip']} ke {alert['dst_ip']}")
     result = engine.execute(context)
 
