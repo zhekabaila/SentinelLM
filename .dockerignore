@@ -1,0 +1,17 @@
+# Konteks build image aplikasi (api/dashboard/cli) tidak butuh file berikut.
+.git
+.gitignore
+.venv
+.pytest_cache
+**/__pycache__
+*.py[cod]
+*.egg-info
+
+# Data, laporan, dan lab di-mount saat runtime, bukan dibakar ke image.
+data
+reports
+lab
+tests
+
+# Rahasia tidak boleh masuk image.
+.env

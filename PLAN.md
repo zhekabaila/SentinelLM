@@ -137,11 +137,19 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 | 2026-11-14 | Dataset sintetis 549/160 sebagai fallback | Docker lab tidak dapat dijalankan di mesin ini; didokumentasikan di `LAB_SETUP.md` §7 |
 | 2026-11-14 | Pilot evaluasi `limit` diambil stratified per `gt_attack_type` | 7 grup pertama semuanya `web_sqli`; sampel harus mencakup semua kelas |
 | 2026-11-14 | `confidence` menerima 0–1 dan 0–100 | Model lokal kadang mengembalikan persen |
-| 2026-11-15 | Paket di-install editable via `pyproject.toml` | `python -m soc_assistant.*` berjalan tanpa `PYTHONPATH=src` |
+| 2026-11-15 | Paket di-install editable via `pyproject.toml` — **digantikan oleh Docker** | Sempat dipakai agar `python3 -m soc_assistant.*` jalan tanpa `PYTHONPATH=src`; sekarang paket ada di image (`/app/src`) |
+| 2026-11-15 | Semua perintah di dokumen memakai Docker Compose — **menggantikan konvensi `.venv/bin/python3`** | Tidak perlu Python/venv di host; CLI dijalankan lewat `docker compose run --rm cli ...` |
 | 2026-11-15 | Rule Suricata memakai sumber `any` | Penyerang `172.28.0.10` ada di dalam `HOME_NET`; `$EXTERNAL_NET` tidak pernah cocok |
 | 2026-11-15 | DVWA diakses di root + `setup_dvwa.sh` | Image melayani aplikasi di `/`, bukan `/dvwa/`; database perlu dibuat sekali |
 | 2026-11-15 | Timeout Ollama default 300 detik | Inference CPU bisa >120 detik saat model dimuat/retry |
 | 2026-11-15 | Provider LLM dapat dikonfigurasi (`ollama`/`openai_compat`) | Laptop tidak kuat menjalankan model lokal; API key hanya di `.env`, metadata provider disimpan tanpa kunci |
+| 2026-11-15 | Seluruh stack dijalankan lewat `docker compose up -d --build` di root | API/dashboard tidak perlu dijalankan manual; `include` lab + `name: lab` menjaga perintah lab lama tetap berlaku; lab tetap `internal`, app di network `default` |
+| 2026-11-15 | `cp -n .env.example .env` → `test -f .env \|\| cp ...` | `cp -n` keluar dengan status 1 saat `.env` sudah ada, sehingga terlihat seperti error |
+| 2026-11-15 | Nama artefak injeksi memakai `_artifact_stem()` | Model cloud ber-ID `vendor/model` membuat path bersarang dan `FileNotFoundError` |
+| 2026-11-15 | `finish_reason=length` memicu retry dengan `max_tokens` 2× (maks 4096) | Model reasoning cloud bisa menghabiskan jatah token sebelum JSON selesai; dulu tersimpan `valid_json=0` |
+| 2026-11-15 | `LLM_NUM_PREDICT` default 600 → 1200 | Mengurangi frekuensi respons terpotong pada provider cloud |
+| 2026-11-15 | Rule brute force `count 5` → `count 3` (`rev:2`) | `hydra -f` berhenti setelah login berhasil (±4 request), sehingga alert tidak pernah muncul |
+| 2026-11-15 | Langkah 0–10 README diverifikasi ulang end-to-end | Semua perintah Docker-first dijalankan berurutan sampai `pytest` (118 lulus) |
 
 ### Spesifikasi Mesin
 

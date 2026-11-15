@@ -15,16 +15,25 @@
  │  benign       │ ──────▶ dvwa (trafik normal)
  │ 172.28.0.11   │
  └───────────────┘
- Host: Ollama + FastAPI + Streamlit (di luar Docker, membaca eve.json dari volume)
+
+ Docker network "default" (akses internet untuk provider LLM cloud)
+ ┌───────────────────────┐   ┌──────────────────────────┐
+ │  api (FastAPI :8000)  │   │ dashboard (Streamlit     │
+ │  cli (one-shot)       │   │ :8501)                   │
+ └───────────────────────┘   └──────────────────────────┘
+        ▲  membaca eve.json + soc.db dari volume ./data
+        │
+   Ollama (bila dipakai) berjalan di host, dijangkau lewat host.docker.internal
 ```
 
 - Network dibuat dengan `internal: true` agar kontainer lab **tidak punya akses internet** (dan serangan tidak bisa keluar).
 - Suricata memakai `network_mode: "service:dvwa"` sehingga melihat semua trafik ke DVWA pada interface `eth0`.
-- Jika konfigurasi ini bermasalah, fallback: `tcpdump` di kontainer DVWA → `suricata -r file.pcap -l data/raw/`.
+- Jika konfigurasi ini bermasalah, fallback: `tcpdump` di kontainer DVWA → `suricata -r file.pcap -l /data/raw/` (jalankan di dalam kontainer).
 
 | Kontainer | Image (acuan) | Fungsi |
 |---|---|---|
 | `dvwa` | `vulnerables/web-dvwa` | Target web rentan |
+| `dvwa-entry` | `alpine/socat` | Jembatan `127.0.0.1:8080` → DVWA (network internal tidak bisa publish port) |
 | `suricata` | `jasonish/suricata` | IDS, keluaran EVE JSON |
 | `attacker` | `debian:bookworm-slim` + nmap, sqlmap, hydra, curl | Menjalankan skenario |
 | `benign` | `python:3.11-slim` + curl | Trafik normal |
@@ -44,15 +53,34 @@ tambahkan rule-file.
 > scan juga mengecualikan port 80 agar trafik web normal tidak menjadi false
 > positive.
 
-**Menjalankan (host):**
+**Menjalankan (host, dari root repo):**
+
+```bash
+docker compose up -d --build
+```
+
+Perintah ini menyalakan **seluruh stack**: lab (DVWA, Suricata, attacker,
+benign, `dvwa-entry`) sekaligus API (`:8000`) dan dashboard (`:8501`).
+Definisi lab ada di `lab/docker-compose.yml` dan di-`include` oleh
+`docker-compose.yml` di root; project name tetap `lab`, jadi perintah
+`docker compose exec attacker ...` di bawah tetap berlaku.
+
+Bila hanya ingin lab tanpa API/dashboard:
 
 ```bash
 docker compose -f lab/docker-compose.yml up -d --build
 ```
 
 `eve.json` dan `attack_log.jsonl` ditulis ke `data/raw/` pada host (volume
-`../data/raw:/data`). DVWA tersedia di `http://127.0.0.1:8080`. Port host
-di-bind ke `127.0.0.1` agar tidak terbuka ke jaringan lain.
+`../data/raw:/data`). DVWA tersedia di `http://127.0.0.1:8080`.
+
+Port host **tidak** di-publish langsung dari kontainer `dvwa`, karena network
+`lab_soclab` bersifat `internal: true` — Docker tidak membuat NAT/port mapping
+untuk network internal. Sebagai gantinya ada kontainer kecil `dvwa-entry`
+(`alpine/socat`) yang duduk di dua network (`soclab` + `default`) dan
+meneruskan `127.0.0.1:8080` → `172.28.0.20:80`. Bind-nya hanya ke
+`127.0.0.1` agar tidak terbuka ke jaringan lain, dan trafiknya tetap melewati
+`eth0` DVWA sehingga tetap terlihat oleh Suricata.
 
 ### 1.1 Menyiapkan database DVWA (sekali per lab baru)
 
@@ -61,7 +89,7 @@ Aplikasi DVWA pada image ini dilayani di **root** (`http://172.28.0.20/`,
 dijalankan, buat database dan verifikasi login:
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/setup_dvwa.sh
 ```
 
@@ -93,7 +121,7 @@ default `LAB_ACK` di `docker-compose.yml`.
 **Cara menjalankan skrip di dalam kontainer attacker** (bukan di host):
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/port_scan.sh
 ```
 
@@ -102,7 +130,7 @@ Ganti `port_scan.sh` dengan `sqli.sh`, `xss.sh`, `dir_enum.sh`,
 kontainer `benign`:
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB benign /lab/scripts/benign_traffic.sh
 ```
 
@@ -142,7 +170,7 @@ sintetis (§7) dan nyatakan eksplisit di laporan.
 
 ## 4. Pelabelan Otomatis
 
-Modul: `python -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl`
+Modul: `docker compose run --rm cli -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl`
 
 Algoritma per `alert_group`:
 1. Cari entri `attack_log` dengan `src_ip` sama dan `[start_ts − 2s, end_ts + 5s]` yang memuat `first_ts` grup.
@@ -179,14 +207,23 @@ assets:
 
 > Catatan integritas: peran `attacker` pada `172.28.0.10` **tidak boleh** dimasukkan ke prompt sebagai "attacker" karena membocorkan jawaban. Gunakan deskripsi netral seperti "host eksternal tidak dikenal" dan jaga agar peran `benign` tidak terlalu jelas "baik" (mis. "host internal"). Periksa ini pada evaluasi ablasi.
 
-## 7. Dataset Sintetis (fallback tanpa Docker)
+## 7. Dataset Sintetis (fallback tanpa menjalankan lab)
 
-Bila Docker lab tidak dapat dijalankan (mis. keterbatasan mesin), repo menyertakan
-generator dataset sintetis yang **secara eksplisit berlabel sintetis**:
+Bila skenario serangan lab tidak dapat dijalankan (mis. keterbatasan mesin),
+repo menyertakan generator dataset sintetis yang **secara eksplisit berlabel
+sintetis**. Aplikasi tetap berjalan lewat Docker Compose seperti biasa; yang
+dilewati hanya Langkah 3 (serangan).
 
 ```bash
-python3 scripts/generate_synthetic_data.py
+docker compose run --rm cli scripts/generate_synthetic_data.py
 ```
+
+> **Perhatian:** skrip ini **menimpa** `data/raw/attack_log.jsonl` dan file di
+> `data/samples/`. Bila sudah punya log serangan lab asli, cadangkan dulu:
+>
+> ```bash
+> cp data/raw/attack_log.jsonl data/raw/attack_log.asli.jsonl
+> ```
 
 Output:
 
@@ -215,4 +252,4 @@ Sample manual tersedia di `data/samples/`:
 - `eve_sample.json` — 40 alert untuk unit test dan mode replay demo
 - `injection_tests.json` — kasus uji prompt injection
 
-Agar proyek tetap bisa didemokan tanpa Docker menyala.
+Agar proyek tetap bisa didemokan tanpa menjalankan skenario serangan.

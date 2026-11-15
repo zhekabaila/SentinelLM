@@ -26,6 +26,9 @@ _RESPONSE_FORMAT_REJECTED = {400, 404, 422, 501}
 # Batas maksimum jeda backoff (detik) agar evaluasi tidak menggantung.
 MAX_BACKOFF_SECONDS = 30.0
 
+# Batas atas output token saat retry karena respons terpotong (finish_reason=length).
+MAX_OUTPUT_TOKENS = 4096
+
 __all__ = ["OpenAICompatClient"]
 
 
@@ -73,12 +76,13 @@ class OpenAICompatClient(BaseLLMClient):
         *,
         model: Optional[str] = None,
         json_mode: bool = True,
+        max_tokens: Optional[int] = None,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": model or self.model,
             "messages": messages,
             "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
+            "max_tokens": max_tokens or self.max_tokens,
             "stream": False,
         }
         if json_mode:
@@ -166,6 +170,7 @@ class OpenAICompatClient(BaseLLMClient):
         last_content = ""
         attempts = 0
         json_mode = True
+        max_tokens = self.max_tokens
 
         if not self.api_key:
             result = self._empty_result()
@@ -187,7 +192,10 @@ class OpenAICompatClient(BaseLLMClient):
                     response = client.post(
                         self._endpoint,
                         json=self._build_payload(
-                            messages, model=model, json_mode=json_mode
+                            messages,
+                            model=model,
+                            json_mode=json_mode,
+                            max_tokens=max_tokens,
                         ),
                         headers=self._headers(),
                     )
@@ -248,6 +256,7 @@ class OpenAICompatClient(BaseLLMClient):
                 last_content = ""
             else:
                 data = response.json()
+                finish_reason = self._finish_reason(data)
                 self._log_finish_reason(data, model)
                 last_content = self._extract_content(data)
                 last_raw = last_content or response.text
@@ -262,6 +271,18 @@ class OpenAICompatClient(BaseLLMClient):
                         }
                     )
                     return result
+                if finish_reason == "length" and max_tokens < MAX_OUTPUT_TOKENS:
+                    # Respons terpotong (sering karena model reasoning memakai
+                    # jatah token untuk reasoning_content). Naikkan batas output
+                    # sebelum retry agar percobaan berikutnya tidak terpotong.
+                    max_tokens = min(max(max_tokens * 2, max_tokens + 256), MAX_OUTPUT_TOKENS)
+                    logger.warning(
+                        "Respons provider %s terpotong (finish_reason=length, "
+                        "model=%s); retry dengan max_tokens=%d",
+                        self.base_url,
+                        model or self.model,
+                        max_tokens,
+                    )
 
             if attempt < 2:
                 messages = list(base_messages)
@@ -279,14 +300,23 @@ class OpenAICompatClient(BaseLLMClient):
         )
         return result
 
-    def _log_finish_reason(self, data: Any, model: Optional[str]) -> None:
+    @staticmethod
+    def _finish_reason(data: Any) -> Optional[str]:
+        """Ambil ``choices[0].finish_reason`` bila ada."""
         if not isinstance(data, dict):
-            return
+            return None
         choices = data.get("choices")
         if not isinstance(choices, list) or not choices:
-            return
-        finish_reason = choices[0].get("finish_reason") if isinstance(choices[0], dict) else None
-        if finish_reason in {"content_filter", "refusal"}:
+            return None
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            return None
+        reason = choice.get("finish_reason")
+        return reason if isinstance(reason, str) else None
+
+    def _log_finish_reason(self, data: Any, model: Optional[str]) -> None:
+        finish_reason = self._finish_reason(data)
+        if finish_reason in {"content_filter", "refusal", "length"}:
             logger.warning(
                 "Provider %s menghentikan respons (finish_reason=%s, model=%s)",
                 self.base_url,

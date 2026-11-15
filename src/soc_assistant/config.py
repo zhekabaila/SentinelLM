@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = Field(default=0, alias="LLM_TEMPERATURE")
     LLM_SEED: int = Field(default=42, alias="LLM_SEED")
     LLM_NUM_CTX: int = Field(default=4096, alias="LLM_NUM_CTX")
-    LLM_NUM_PREDICT: int = Field(default=600, alias="LLM_NUM_PREDICT")
+    LLM_NUM_PREDICT: int = Field(default=1200, alias="LLM_NUM_PREDICT")
     PROMPT_VERSION: str = Field(default="v1", alias="PROMPT_VERSION")
     ENRICHMENT: str = Field(default="on", alias="ENRICHMENT")
     GROUP_WINDOW_SECONDS: int = Field(default=60, alias="GROUP_WINDOW_SECONDS")

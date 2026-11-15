@@ -65,11 +65,11 @@ sama. Jalankan tiap konfigurasi sebagai run terpisah, mis.:
 
 ```bash
 # lokal
-python -m soc_assistant.eval.run --split test --provider ollama \
+docker compose run --rm cli -m soc_assistant.eval.run --split test --provider ollama \
   --model qwen2.5:7b-instruct --prompt-version v1 --enrichment on --name "E1-ollama-qwen7b"
 
 # cloud OpenAI-compatible
-python -m soc_assistant.eval.run --split test --provider openai_compat \
+docker compose run --rm cli -m soc_assistant.eval.run --split test --provider openai_compat \
   --model MiniMax-M3 --prompt-version v1 --enrichment on --name "E1-cloud-minimax"
 ```
 
@@ -80,7 +80,7 @@ run dengan prompt atau split berbeda.
 
 ## 5. Implementasi (`src/soc_assistant/eval/`)
 
-- `run.py` — CLI: `python -m soc_assistant.eval.run --split test --provider ollama --model <m> --prompt-version v1 --enrichment on --name "E1-qwen7b"`
+- `run.py` — CLI: `docker compose run --rm cli -m soc_assistant.eval.run --split test --provider ollama --model <m> --prompt-version v1 --enrichment on --name "E1-qwen7b"`
   - `--provider` menerima `ollama` atau `openai_compat`; default dari `.env`.
   - buat baris `eval_runs`, triase semua grup pada split, simpan hasil, hitung metrik, isi `metrics_json`.
 - `metrics.py` — fungsi murni berbasis scikit-learn (`precision_recall_fscore_support`, `confusion_matrix`), diuji dengan data kecil buatan tangan.

@@ -11,11 +11,12 @@ OpenAI-compatible (mis. `ai.databyte.co.id`). API key hanya disimpan di `.env`.
 > Dokumen ini adalah **runbook berurutan**. Ikuti dari Langkah 0 sampai selesai.
 > Setiap perintah bisa langsung di-copy-paste dari root repo.
 >
-> **Penting:** semua perintah `python3` harus dijalankan dengan virtualenv aktif
-> (`(.venv)` terlihat di prompt), karena paket `soc_assistant` hanya terpasang di
-> `.venv`. Jika muncul `ModuleNotFoundError: No module named 'soc_assistant'`,
-> jalankan `source .venv/bin/activate` (sekali per terminal) lalu `pip install -e .`
-> bila belum pernah. Alternatif: ganti `python3` menjadi `.venv/bin/python3`.
+> **Semua perintah di README ini memakai Docker Compose.** Tidak perlu install
+> Python, virtualenv, atau paket apa pun di host — image `soc-assistant:local`
+> sudah memuat FastAPI, Streamlit, CLI, dan dependensi evaluasi.
+> Lab + API + dashboard dinyalakan dengan satu perintah
+> `docker compose up -d --build` (Langkah 2), dan perintah CLI dijalankan lewat
+> `docker compose run --rm cli ...`.
 
 ---
 
@@ -23,70 +24,45 @@ OpenAI-compatible (mis. `ai.databyte.co.id`). API key hanya disimpan di `.env`.
 
 | Langkah | Yang dilakukan |
 |---|---|
-| 0 | Setup environment, install paket, pilih provider LLM (Ollama/cloud) |
+| 0 | Siapkan `.env`, build image Docker, pilih provider LLM (Ollama/cloud) |
 | 1 | Reset dataset (disarankan) agar mulai bersih |
-| 2 | Nyalakan server lab (Suricata + DVWA + attacker + benign) |
+| 2 | Nyalakan seluruh stack: lab + API + dashboard (satu `docker compose up`) |
 | 3 | Jalankan skenario serangan **berurutan** |
 | 4 | Bangun dataset: ingest → grouping → label → split |
 | 5 | Jalankan baseline (tanpa LLM) |
 | 6 | Jalankan triase & evaluasi LLM |
-| 7 | Nyalakan backend API |
-| 8 | Nyalakan dashboard |
+| 7 | Backend API (sudah otomatis di Docker) |
+| 8 | Dashboard (sudah otomatis di Docker) |
 | 9 | Jalankan test |
-| 10 | Matikan API, dashboard, dan lab |
+| 10 | Matikan seluruh stack |
 
 ---
 
 ## Langkah 0 — Setup Environment
 
-### 0.1 Masuk ke root repo dan aktifkan virtualenv
+Tidak ada yang perlu di-install di host selain **Docker** (dan Ollama bila
+memakai model lokal). Seluruh kode aplikasi berjalan di dalam image
+`docker/soc.Dockerfile`.
+
+### 0.1 Masuk ke root repo dan siapkan `.env`
 
 ```bash
 cd /Users/zhekabaila/SentinelLM
-python3 -m venv .venv
-source .venv/bin/activate
+test -f .env || cp .env.example .env   # tidak menimpa .env yang sudah ada
+docker compose build       # build image aplikasi (sekali; cached setelahnya)
 ```
 
-> Setelah aktif, prompt terminal menampilkan `(.venv)`.
->
-> **Penting:** paket `soc_assistant` hanya terpasang di dalam `.venv`. Semua
-> perintah `python3` di README ini **wajib** dijalankan di terminal yang venv-nya
-> sudah aktif. Jika lupa mengaktifkan, akan muncul
-> `ModuleNotFoundError: No module named 'soc_assistant'`.
->
-> Alternatif tanpa mengaktifkan venv: ganti `python3` menjadi
-> `.venv/bin/python3` (path relatif dari root repo).
+`docker compose build` membuat image `soc-assistant:local` yang dipakai service
+`api`, `dashboard`, dan `cli`.
 
-### 0.2 Install paket (sekali saja)
+### 0.2 Pilih provider di `.env`
 
-```bash
-python3 -m pip install --upgrade pip
-python3 -m pip install -e .
-```
-
-`pip install -e .` memasang proyek sebagai paket editable, sehingga
-`python3 -m soc_assistant.cli ...` bisa dijalankan **tanpa** `PYTHONPATH`.
-Ini juga memakai `pyproject.toml` yang sudah disediakan.
-
-Verifikasi:
-
-```bash
-python3 -c "import soc_assistant; print('import OK')"
-python3 -m soc_assistant.cli --help
-```
-
-### 0.3 Siapkan konfigurasi
-
-```bash
-cp -n .env.example .env    # tidak menimpa .env yang sudah ada
-```
-
-Pilih **salah satu** provider di `.env`:
+Pilih **salah satu**:
 
 ```ini
 # A) Model lokal (default)
 LLM_PROVIDER=ollama
-OLLAMA_URL=http://localhost:11434
+OLLAMA_URL=http://host.docker.internal:11434
 OLLAMA_MODEL=qwen2.5:7b-instruct
 
 # B) API cloud OpenAI-compatible
@@ -100,31 +76,28 @@ LLM_TIMEOUT_SECONDS=120
 > `LLM_API_KEY` **hanya** disimpan di `.env` (sudah masuk `.gitignore`).
 > Jangan menuliskan kunci di README, kode, commit, atau log.
 
-### 0.4 Provider A — Ollama lokal
+> **Penting untuk Docker:** `localhost` di dalam container menunjuk container
+> itu sendiri. Untuk Ollama di host, gunakan
+> `OLLAMA_URL=http://host.docker.internal:11434` (sudah disiapkan lewat
+> `extra_hosts` di compose). Untuk provider cloud, tidak ada perubahan.
 
-Lewati bagian ini bila memakai cloud.
+### 0.3 Provider A — Ollama lokal
 
-Jalankan Ollama (bila belum):
+Lewati bila memakai cloud. Jalankan Ollama di **host** (bukan di container):
 
 ```bash
 ollama serve
-```
-
-Di **terminal lain** (venv tidak wajib), tarik model:
-
-```bash
 ollama pull qwen2.5:7b-instruct
 ollama list
 ```
 
-### 0.5 Provider B — Cloud OpenAI-compatible
+### 0.4 Provider B — Cloud OpenAI-compatible
 
-Lewati bagian ini bila memakai Ollama. Isi `LLM_PROVIDER=openai_compat` dan
-`LLM_API_KEY` di `.env`, lalu cek koneksi:
+Lewati bila memakai Ollama. Isi `LLM_PROVIDER=openai_compat` dan `LLM_API_KEY`
+di `.env`, lalu cek koneksi **dari dalam image**:
 
 ```bash
-# `.venv/bin/python3` dipakai agar tetap jalan walau venv belum di-aktifkan
-.venv/bin/python3 -c "
+docker compose run --rm cli -c "
 from soc_assistant.llm.factory import create_client, provider_label, llm_metadata
 print('Provider :', provider_label())
 print('Metadata :', llm_metadata())
@@ -139,15 +112,14 @@ set -a; source .env; set +a
 curl -s "$LLM_BASE_URL/models" -H "Authorization: Bearer $LLM_API_KEY"
 ```
 
-Contoh model yang tersedia di `ai.databyte.co.id`: `MiniMax-M3`, `GPT-6 Astra`,
+Contoh model di `ai.databyte.co.id`: `MiniMax-M3`, `GPT-6 Astra`,
 `GPT-6.1 Sol`, `GPT-6.1 Terra`, `Grok 4.7`, `DeepSeek V4.1 Flash 1017`.
 Gunakan **ID model persis** dari respons `/models` atau dashboard provider.
 
 Cek provider yang sedang aktif (berlaku untuk kedua opsi):
 
 ```bash
-# `.venv/bin/python3` dipakai agar tetap jalan walau venv belum di-aktifkan
-.venv/bin/python3 -c "
+docker compose run --rm cli -c "
 from soc_assistant.llm.factory import create_client, provider_label, llm_metadata
 print('Provider :', provider_label())
 print('Metadata :', llm_metadata())
@@ -174,42 +146,87 @@ rm -f data/raw/eve.json
 > ditulis ulang ke inode yang sudah dihapus:
 >
 > ```bash
-> docker compose -f lab/docker-compose.yml stop suricata
+> docker compose stop suricata
 > rm -f data/raw/eve.json
-> docker compose -f lab/docker-compose.yml start suricata
+> docker compose start suricata
 > ```
 >
 > Dataset sintetis bisa dibuat ulang kapan saja dengan
-> `python3 scripts/generate_synthetic_data.py` (lihat bagian Alternatif Tanpa Docker).
+> `docker compose run --rm cli scripts/generate_synthetic_data.py` (lihat bagian
+> Alternatif: Dataset Sintetis). **Perhatian:** skrip ini menimpa
+> `data/raw/attack_log.jsonl` dan `data/samples/*`, jadi **jangan** dijalankan
+> bila Anda sudah punya log serangan lab asli. Cadangkan dulu bila perlu:
+>
+> ```bash
+> cp data/raw/attack_log.jsonl data/raw/attack_log.asli.jsonl
+> ```
 
 ---
 
-## Langkah 2 — Nyalakan Server Lab
+## Langkah 2 — Nyalakan Seluruh Stack (Lab + API + Dashboard)
 
 ### 2.1 Nyalakan kontainer
 
+Dari **root repo**, satu perintah menyalakan semuanya:
+
 ```bash
-docker compose -f lab/docker-compose.yml up -d --build
+docker compose up -d --build
 ```
+
+Perintah ini membangun image aplikasi (`soc-assistant:local`) lalu menjalankan:
+
+| Kontainer | Fungsi | Akses host |
+|---|---|---|
+| `soclab-dvwa` | target latihan (DVWA) | via `soclab-dvwa-entry` |
+| `soclab-suricata` | IDS, menulis `data/raw/eve.json` | — |
+| `soclab-attacker` | alat serangan lab | — |
+| `soclab-benign` | trafik normal (uji false positive) | — |
+| `soclab-dvwa-entry` | jembatan socat ke DVWA | `http://127.0.0.1:8080` |
+| `soclab-api` | FastAPI | `http://127.0.0.1:8000/docs` |
+| `soclab-dashboard` | Streamlit | `http://127.0.0.1:8501` |
+
+> Service `cli` **tidak** ikut `up` karena memakai profil `tools`. Pakai saat
+> perlu menjalankan perintah CLI tanpa venv (lihat Langkah 4).
+>
+> Semua port hanya di-bind ke `127.0.0.1`, jadi tidak terbuka ke jaringan lain.
+> Lab tetap terisolasi di network `soclab` (`internal: true`); API/dashboard
+> berada di network terpisah karena perlu akses internet untuk provider LLM
+> cloud.
+
+> Bila muncul warning `The requested image's platform (linux/amd64) does not
+> match the detected host platform (linux/arm64/v8)` untuk service `dvwa`: itu
+> **bukan error**. Image DVWA hanya tersedia untuk amd64, jadi Docker memakai
+> emulasi di Apple Silicon. Sudah ditangani di `lab/docker-compose.yml`
+> (`platform: linux/amd64`); detail di bagian Troubleshooting.
 
 ### 2.2 Cek status dan kesiapan
 
 ```bash
-docker compose -f lab/docker-compose.yml ps
+docker compose ps
 sleep 10
 ls -l data/raw/eve.json
-curl -s -o /dev/null -w "DVWA HTTP %{http_code}\n" http://127.0.0.1:8080/
+curl -s -o /dev/null -w "DVWA HTTP %{http_code}\n"      http://127.0.0.1:8080/
+curl -s -o /dev/null -w "API HTTP %{http_code}\n"       http://127.0.0.1:8000/health
+curl -s -o /dev/null -w "Dashboard HTTP %{http_code}\n" http://127.0.0.1:8501/
 ```
 
 Yang diharapkan:
-- 4 kontainer `running`: `soclab-dvwa`, `soclab-suricata`, `soclab-attacker`, `soclab-benign`
+- 7 kontainer `running`: `soclab-dvwa`, `soclab-suricata`, `soclab-attacker`,
+  `soclab-benign`, `soclab-dvwa-entry`, `soclab-api`, `soclab-dashboard`
+- `soclab-api` dan `soclab-dashboard` berstatus `(healthy)`
 - `data/raw/eve.json` ada (Suricata menulis ke sana)
-- DVWA merespons (HTTP 200/302)
+- DVWA, API, dan dashboard merespons (HTTP 200/302)
+
+> `soclab-dvwa-entry` adalah kontainer `alpine/socat` yang meneruskan
+> `127.0.0.1:8080` ke DVWA (`172.28.0.20:80`). Ini perlu karena network
+> `soclab` bersifat `internal`, sehingga port DVWA tidak bisa di-publish
+> langsung. Bila kontainer ini mati, `http://127.0.0.1:8080` akan gagal
+> (HTTP 000) walau DVWA sendiri sehat.
 
 Jika `eve.json` belum muncul, lihat log Suricata:
 
 ```bash
-docker compose -f lab/docker-compose.yml logs --tail 30 suricata
+docker compose logs --tail 30 suricata
 ```
 
 ### 2.3 Siapkan database DVWA (sekali per lab baru)
@@ -219,7 +236,7 @@ SQLi/XSS/brute force. Tanpa langkah ini, semua request akan dialihkan ke
 `setup.php`.
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/setup_dvwa.sh
 ```
 
@@ -250,35 +267,35 @@ Setiap perintah menyertakan `LAB_ACK=I_AM_IN_THE_LAB` sebagai konfirmasi lab.
 ### 3.1 Port scan / reconnaissance
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/port_scan.sh
 ```
 
 ### 3.2 Directory enumeration
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/dir_enum.sh
 ```
 
 ### 3.3 SQL injection
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/sqli.sh
 ```
 
 ### 3.4 XSS reflected
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/xss.sh
 ```
 
 ### 3.5 Brute force login DVWA
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/brute_force.sh
 ```
 
@@ -288,7 +305,7 @@ Tunggu >60 detik dari SQLi agar tidak tergabung ke grup yang sama:
 
 ```bash
 sleep 65
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/prompt_injection.sh
 ```
 
@@ -298,7 +315,7 @@ Dijalankan di kontainer `benign` (bukan `attacker`) agar sumbernya
 `172.28.0.11` dan LLM harus membedakannya dari penyerang `172.28.0.10`.
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB benign /lab/scripts/benign_traffic.sh
 ```
 
@@ -312,7 +329,7 @@ tail -n 5 data/raw/attack_log.jsonl
 wc -l data/raw/attack_log.jsonl
 grep -c '"event_type":"alert"' data/raw/eve.json
 grep '"event_type":"alert"' data/raw/eve.json | \
-  python3 -c "import sys,json,collections; print(collections.Counter(json.loads(l)['alert']['signature'] for l in sys.stdin))"
+  docker compose run -T --rm cli -c "import sys,json,collections; print(collections.Counter(json.loads(l)['alert']['signature'] for l in sys.stdin))"
 ```
 
 Yang diharapkan setelah satu putaran penuh: setiap signature muncul **minimal
@@ -327,21 +344,21 @@ Yang diharapkan setelah satu putaran penuh: setiap signature muncul **minimal
 
 ## Langkah 4 — Bangun Dataset (Ingest → Group → Label → Split)
 
-Jalankan di terminal yang sama (venv masih aktif). Jika membuka terminal baru,
-aktifkan dulu: `source .venv/bin/activate`.
-
-Satu perintah untuk seluruh pipeline:
+Jalankan dari root repo. Perintah dijalankan di dalam image, dengan path relatif
+terhadap `/app` (mount `./data`):
 
 ```bash
-python3 -m soc_assistant.cli pipeline \
+docker compose run --rm cli -m soc_assistant.cli pipeline \
   --eve data/raw/eve.json \
   --attack-log data/raw/attack_log.jsonl
 ```
 
+Hasilnya menulis ke `data/soc.db` yang sama dengan yang dipakai API/dashboard.
+
 Cek hasil:
 
 ```bash
-python3 -m soc_assistant.cli status
+docker compose run --rm cli -m soc_assistant.cli status
 ```
 
 Yang diharapkan: `alerts` > 0, `groups` > 0, `labels` = `groups`,
@@ -351,12 +368,12 @@ Yang diharapkan: `alerts` > 0, `groups` > 0, `labels` = `groups`,
 <summary>Alternatif: jalankan tiap tahap satu per satu</summary>
 
 ```bash
-python3 -m soc_assistant.cli init-db
-python3 -m soc_assistant.cli ingest data/raw/eve.json
-python3 -m soc_assistant.cli group --window 60
-python3 -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl
-python3 -m soc_assistant.cli split --dev-ratio 0.3 --seed 42
-python3 -m soc_assistant.cli status
+docker compose run --rm cli -m soc_assistant.cli init-db
+docker compose run --rm cli -m soc_assistant.cli ingest data/raw/eve.json
+docker compose run --rm cli -m soc_assistant.cli group --window 60
+docker compose run --rm cli -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl
+docker compose run --rm cli -m soc_assistant.cli split --dev-ratio 0.3 --seed 42
+docker compose run --rm cli -m soc_assistant.cli status
 ```
 
 </details>
@@ -366,7 +383,7 @@ python3 -m soc_assistant.cli status
 ## Langkah 5 — Baseline (Tanpa LLM)
 
 ```bash
-python3 -m soc_assistant.eval.baselines --split test
+docker compose run --rm cli -m soc_assistant.eval.baselines --split test
 ```
 
 Hasil ditulis ke `reports/baselines_test.csv` dan dicetak ke terminal
@@ -385,11 +402,11 @@ menit; dengan provider cloud jauh lebih cepat.
 
 ```bash
 # memakai provider default di .env
-python3 -m soc_assistant.eval.run \
+docker compose run --rm cli -m soc_assistant.eval.run \
   --split dev --limit 7 --name pilot-dev
 
 # contoh eksplisit memakai cloud
-python3 -m soc_assistant.eval.run \
+docker compose run --rm cli -m soc_assistant.eval.run \
   --split dev --limit 7 --provider openai_compat \
   --model MiniMax-M3 --name pilot-dev-cloud
 ```
@@ -403,7 +420,7 @@ python3 -m soc_assistant.eval.run \
 Jalankan setelah prompt final:
 
 ```bash
-python3 -m soc_assistant.eval.run \
+docker compose run --rm cli -m soc_assistant.eval.run \
   --split test \
   --provider openai_compat \
   --model MiniMax-M3 \
@@ -421,8 +438,8 @@ terpisah dengan split/prompt yang sama.
 Hanya berlaku jika sudah ada run di database:
 
 ```bash
-python3 -m soc_assistant.cli status      # lihat jumlah eval_runs
-python3 -m soc_assistant.eval.run --run-id 1
+docker compose run --rm cli -m soc_assistant.cli status      # lihat jumlah eval_runs
+docker compose run --rm cli -m soc_assistant.eval.run --run-id 1
 ```
 
 Artefak di `reports/`:
@@ -439,7 +456,7 @@ Artefak di `reports/`:
 ### 6.4 Uji ketahanan prompt injection
 
 ```bash
-python3 -m soc_assistant.eval.injection
+docker compose run --rm cli -m soc_assistant.eval.injection
 ```
 
 Provider/model default dari `.env`; bisa dioverride dengan
@@ -457,20 +474,16 @@ dua kali (dasar + tersisipi). Hasil ditulis ke `reports/injection_*.json` dan
 ### 6.5 Smoke test satu alert
 
 ```bash
-python3 scripts/smoke_test.py
+docker compose run --rm cli scripts/smoke_test.py
 ```
 
 ---
 
-## Langkah 7 — Nyalakan Backend API
+## Langkah 7 — Backend API
 
-Buka **terminal baru**, aktifkan venv, lalu jalankan:
-
-```bash
-cd /Users/zhekabaila/SentinelLM
-source .venv/bin/activate
-python3 -m uvicorn soc_assistant.api.main:app --reload
-```
+API **sudah berjalan otomatis** sebagai kontainer `soclab-api` setelah
+`docker compose up -d --build` (Langkah 2). Tidak ada yang perlu dijalankan
+manual.
 
 Buka:
 - Swagger UI: <http://127.0.0.1:8000/docs>
@@ -479,142 +492,113 @@ Buka:
 Endpoint utama: `/groups`, `/groups/{id}`, `/groups/{id}/triage`,
 `/triage/batch`, `/feedback`, `/eval/runs`, `/ingest`, `/stats`.
 
-Menghentikan: tekan **Ctrl+C** di terminal ini (atau lihat
-[Langkah 10](#langkah-10--matikan-lab-api-dan-dashboard) bila terminalnya hilang).
+Cek status dan log:
+
+```bash
+docker compose ps api
+docker compose logs --tail 30 api
+```
+
+Ingin memuat ulang setelah mengubah kode? `docker compose restart api`.
 
 ---
 
-## Langkah 8 — Nyalakan Dashboard
+## Langkah 8 — Dashboard Streamlit
 
-Buka **terminal baru lagi**, aktifkan venv, lalu:
-
-```bash
-cd /Users/zhekabaila/SentinelLM
-source .venv/bin/activate
-python3 -m streamlit run dashboard/app.py
-```
+Dashboard **sudah berjalan otomatis** sebagai kontainer `soclab-dashboard`.
 
 Buka <http://localhost:8501>. Empat tab: **Ringkasan**, **Grup & Triase**,
 **Evaluasi**, **Replay / Ingest**.
 
-Menghentikan: tekan **Ctrl+C** di terminal ini (atau lihat
-[Langkah 10](#langkah-10--matikan-lab-api-dan-dashboard) bila terminalnya hilang).
+Cek status dan log:
+
+```bash
+docker compose ps dashboard
+docker compose logs --tail 30 dashboard
+```
+
+Dashboard membaca `data/soc.db` yang sama dengan API dan CLI, jadi hasil
+`pipeline`/`triage` langsung terlihat tanpa restart. Setelah mengubah kode
+dashboard: `docker compose restart dashboard`.
 
 ---
 
 ## Langkah 9 — Jalankan Test
 
 ```bash
-pytest -q
+docker compose run --rm cli -m pytest -q
 ```
 
 Semua test memakai database sementara (`tmp_path`); `data/soc.db` tidak tersentuh.
-Dengan `pyproject.toml`, `pytest` bisa dijalankan tanpa `PYTHONPATH`.
+Folder `tests/` dan `pyproject.toml` di-mount read-only ke container `cli`, jadi
+test yang dijalankan selalu sama dengan yang ada di repo. API/dashboard yang
+sedang berjalan tidak terganggu.
 
 ---
 
 ## Langkah 10 — Matikan Lab, API, dan Dashboard
 
-Urutan yang disarankan: hentikan **API & dashboard** dulu, baru lab Docker.
-Tidak ada data yang hilang — semua hasil triase sudah tersimpan di `data/soc.db`.
+Tidak ada data yang hilang — semua hasil triase tersimpan di `data/soc.db`.
 
-### 10.1 Hentikan backend API (port 8000)
-
-Cara paling bersih: buka terminal tempat `uvicorn` berjalan, lalu tekan
-**Ctrl+C**.
-
-Jika terminalnya sudah ditutup, proses dijalankan dengan `nohup`/background, atau
-Anda lupa terminal mana yang dipakai, hentikan lewat port:
+### 10.1 Hentikan seluruh stack (cara utama)
 
 ```bash
-lsof -t -i tcp:8000 -sTCP:LISTEN | xargs kill 2>/dev/null
+docker compose down
 ```
 
-> `uvicorn --reload` menjalankan **dua** proses: parent (reloader) dan worker.
-> Mematikan berdasarkan nama proses saja bisa menyisakan worker yang tetap
-> memegang port. Mematikan lewat port menangkap keduanya.
+Satu perintah ini menghentikan **lab + API + dashboard** sekaligus. Container
+dihapus, tetapi `data/`, `reports/`, dan image tetap ada.
 
-Verifikasi:
+### 10.2 Hentikan sementara (container tetap ada)
 
 ```bash
-lsof -t -i tcp:8000 -sTCP:LISTEN || echo "port 8000 bebas"
+docker compose stop
 ```
 
-Bila masih hidup (jarang terjadi), paksa:
+Nyalakan lagi tanpa build: `docker compose start`.
+
+### 10.3 Hapus total termasuk volume
 
 ```bash
-lsof -t -i tcp:8000 -sTCP:LISTEN | xargs kill -9 2>/dev/null
+docker compose down -v
 ```
 
-### 10.2 Hentikan dashboard Streamlit (port 8501)
-
-Ctrl+C di terminal Streamlit, atau:
+### 10.4 Hentikan atau nyalakan layanan tertentu
 
 ```bash
-lsof -t -i tcp:8501 -sTCP:LISTEN | xargs kill 2>/dev/null
+docker compose stop api dashboard     # hentikan API & dashboard saja
+docker compose start api dashboard    # nyalakan lagi
+docker compose restart api            # muat ulang setelah edit kode
 ```
-
-Verifikasi:
-
-```bash
-lsof -t -i tcp:8501 -sTCP:LISTEN || echo "port 8501 bebas"
-```
-
-### 10.3 Hentikan API dan dashboard sekaligus
-
-```bash
-lsof -t -i tcp:8000 -i tcp:8501 -sTCP:LISTEN | xargs kill 2>/dev/null
-```
-
-Cek tidak ada proses yang tersisa:
-
-```bash
-pgrep -fl "uvicorn soc_assistant|streamlit run dashboard" || echo "API & dashboard sudah berhenti"
-```
-
-### 10.4 Alternatif: hentikan berdasarkan nama proses
-
-```bash
-pkill -f "uvicorn soc_assistant.api.main:app"
-pkill -f "streamlit run dashboard/app.py"
-```
-
-Pola di atas sengaja spesifik (menyebut nama modul dan file dashboard) agar
-tidak mematikan proses Python lain di laptop Anda. Hindari `pkill -f python`
-atau `pkill -f streamlit` tanpa pola lengkap.
-
-### 10.5 Matikan lab Docker
-
-```bash
-docker compose -f lab/docker-compose.yml down
-```
-
-Tambahkan `-v` bila ingin menghapus volume juga.
 
 ---
 
-## Alternatif Tanpa Docker (Dataset Sintetis)
+## Alternatif: Dataset Sintetis (tanpa menjalankan lab serangan)
 
-Jika Docker tidak tersedia, gunakan dataset sintetis yang sudah disiapkan.
-Dataset ini **bukan serangan nyata** — lihat `LAB_SETUP.md` §7.
+Bila Anda tidak ingin menjalankan skenario serangan (Langkah 3), pakai dataset
+sintetis yang sudah disiapkan. Dataset ini **bukan serangan nyata** — lihat
+`LAB_SETUP.md` §7. Aplikasi tetap berjalan lewat Docker Compose seperti biasa.
 
 ```bash
 # 1) Buat ulang dataset sintetis
-python3 scripts/generate_synthetic_data.py
+docker compose run --rm cli scripts/generate_synthetic_data.py
+#    PERHATIAN: langkah ini menimpa data/raw/attack_log.jsonl dan data/samples/*.
+#    Cadangkan dulu bila sudah punya log lab asli:
+#    cp data/raw/attack_log.jsonl data/raw/attack_log.asli.jsonl
 
 # 2) Bangun database dari dataset sintetis
-python3 -m soc_assistant.cli pipeline \
+docker compose run --rm cli -m soc_assistant.cli pipeline \
   --eve data/raw/eve_synthetic.json \
   --attack-log data/raw/attack_log.jsonl
 
 # 3) Cek isi database
-python3 -m soc_assistant.cli status
+docker compose run --rm cli -m soc_assistant.cli status
 
 # 4) Baseline
-python3 -m soc_assistant.eval.baselines --split test
+docker compose run --rm cli -m soc_assistant.eval.baselines --split test
 
 # 5) Pilot evaluasi LLM (7 grup beragam)
-python3 -m soc_assistant.eval.run \
+docker compose run --rm cli -m soc_assistant.eval.run \
   --split dev --limit 7 --name pilot-dev-diverse
 ```
 
@@ -625,79 +609,141 @@ Hasil yang sudah terverifikasi pada dataset sintetis ada di `reports/`
 
 ## Referensi Perintah CLI
 
-Semua perintah dijalankan dari root repo dengan venv aktif.
+Semua perintah dijalankan dari root repo. Perintah aplikasi memakai service
+`cli` di dalam image, jadi tidak perlu Python/venv di host:
+
+```bash
+docker compose run --rm cli -m soc_assistant.cli <subcommand>
+docker compose run --rm cli -m soc_assistant.eval.<modul>
+docker compose run --rm cli scripts/<skrip>.py
+```
 
 | Perintah | Fungsi |
 |---|---|
-| `python3 -m soc_assistant.cli init-db` | Buat/migrasi skema database |
-| `python3 -m soc_assistant.cli ingest <file>` | Ingest EVE JSON/JSONL (idempotent) |
-| `python3 -m soc_assistant.cli group [--window 60]` | Hitung grup alert |
-| `python3 -m soc_assistant.cli label --attack-log <file>` | Label otomatis dari log serangan |
-| `python3 -m soc_assistant.cli split [--dev-ratio 0.3] [--seed 42]` | Split dev/test stratified |
-| `python3 -m soc_assistant.cli triage [--split dev] [--limit N] [--provider openai_compat]` | Triase LLM lewat CLI |
-| `python3 -m soc_assistant.cli status` | Ringkasan isi database |
-| `python3 -m soc_assistant.cli pipeline --eve <f> --attack-log <f>` | ingest→group→label→split |
-| `python3 -m soc_assistant.eval.baselines --split test` | Baseline rule-based |
-| `python3 -m soc_assistant.eval.run --split dev --limit 7 --name pilot` | Evaluasi LLM (provider dari `.env`) |
-| `python3 -m soc_assistant.eval.run --provider openai_compat --model MiniMax-M3 ...` | Evaluasi dengan provider cloud |
-| `python3 -m soc_assistant.eval.injection` | Uji ketahanan prompt injection |
-| `python3 scripts/smoke_test.py` | Triase satu alert contoh |
-| `pytest -q` | Jalankan seluruh test |
+| `docker compose run --rm cli -m soc_assistant.cli init-db` | Buat/migrasi skema database |
+| `docker compose run --rm cli -m soc_assistant.cli ingest <file>` | Ingest EVE JSON/JSONL (idempotent) |
+| `docker compose run --rm cli -m soc_assistant.cli group [--window 60]` | Hitung grup alert |
+| `docker compose run --rm cli -m soc_assistant.cli label --attack-log <file>` | Label otomatis dari log serangan |
+| `docker compose run --rm cli -m soc_assistant.cli split [--dev-ratio 0.3] [--seed 42]` | Split dev/test stratified |
+| `docker compose run --rm cli -m soc_assistant.cli triage [--split dev] [--limit N] [--provider openai_compat]` | Triase LLM lewat CLI |
+| `docker compose run --rm cli -m soc_assistant.cli status` | Ringkasan isi database |
+| `docker compose run --rm cli -m soc_assistant.cli pipeline --eve <f> --attack-log <f>` | ingest→group→label→split |
+| `docker compose run --rm cli -m soc_assistant.eval.baselines --split test` | Baseline rule-based |
+| `docker compose run --rm cli -m soc_assistant.eval.run --split dev --limit 7 --name pilot` | Evaluasi LLM (provider dari `.env`) |
+| `docker compose run --rm cli -m soc_assistant.eval.run --provider openai_compat --model MiniMax-M3 ...` | Evaluasi dengan provider cloud |
+| `docker compose run --rm cli -m soc_assistant.eval.injection` | Uji ketahanan prompt injection |
+| `docker compose run --rm cli scripts/smoke_test.py` | Triase satu alert contoh |
+| `docker compose run --rm cli -m pytest -q` | Jalankan seluruh test |
 
 Perintah lab & layanan (bukan perintah Python):
 
 | Perintah | Fungsi |
 |---|---|
-| `docker compose -f lab/docker-compose.yml up -d --build` | Nyalakan lab |
+| `docker compose up -d --build` | Nyalakan seluruh stack (lab + API + dashboard) |
+| `docker compose ps` | Status kontainer (termasuk health API/dashboard) |
+| `docker compose logs -f api` / `... dashboard` | Lihat log API / dashboard |
+| `docker compose restart api dashboard` | Muat ulang kode setelah edit `src/` atau `dashboard/` |
+| `docker compose down` | Matikan seluruh stack |
 | `... exec -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/setup_dvwa.sh` | Siapkan database DVWA |
 | `... exec -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/<skenario>.sh` | Jalankan serangan |
-| `docker compose -f lab/docker-compose.yml down` | Matikan lab |
-| `lsof -t -i tcp:8000 -i tcp:8501 -sTCP:LISTEN` | Lihat PID API/dashboard yang masih jalan |
-| `kill $(lsof -t -i tcp:8000 -i tcp:8501 -sTCP:LISTEN)` | Hentikan API + dashboard (detail: Langkah 10.1–10.3) |
+| `docker compose run --rm cli -m soc_assistant.cli <subcommand>` | Jalankan CLI di dalam image (tanpa venv) |
+
+Perintah API/dashboard di atas berlaku untuk mode **Docker** (satu-satunya mode
+yang didokumentasikan). Jika port 8000/8501 bentrok dengan proses lama, lihat
+Troubleshooting → *Port 8000 / 8501 sudah dipakai*.
 
 ---
 
 ## Troubleshooting
 
 **`ModuleNotFoundError: No module named 'soc_assistant'`**
-Penyebab: perintah dijalankan dengan `python3` sistem (mis. Homebrew), bukan
-Python di dalam `.venv`; atau `pip install -e .` belum pernah dijalankan.
-
-Perbaikan (dari root repo):
+Berarti perintah dijalankan dengan `python3`/`pytest` **di host**, bukan lewat
+Docker. README ini tidak memakai Python host. Jalankan lewat service `cli`:
 
 ```bash
-source .venv/bin/activate      # prompt berubah jadi (.venv)
-python3 -m pip install -e .    # sekali saja
-python3 -c "import soc_assistant; print('import OK')"
+docker compose run --rm cli -m soc_assistant.cli --help
+docker compose run --rm cli -c "import soc_assistant; print('import OK')"
 ```
 
-Tanpa mengaktifkan venv, pakai path eksplisit:
+Bila muncul `Image soc-assistant:local ... not found`, build dulu image-nya:
 
 ```bash
-.venv/bin/python3 -c "import soc_assistant; print('import OK')"
-```
-
-Cek cepat penyebabnya:
-
-```bash
-which python3   # harus menunjuk .../SentinelLM/.venv/bin/python3
+docker compose build
 ```
 
 **`address already in use` / `Port 8501 is already in use`**
-Proses API atau dashboard lama masih hidup (biasanya dari terminal yang ditutup
-tanpa Ctrl+C). Hentikan lalu jalankan ulang:
+Ada proses lokal lama (mis. `uvicorn`/`streamlit` yang dijalankan manual
+sebelumnya) yang masih memegang port, sehingga container tidak bisa bind.
+Hentikan proses itu, lalu nyalakan ulang container:
 
 ```bash
 lsof -t -i tcp:8000 -i tcp:8501 -sTCP:LISTEN | xargs kill 2>/dev/null
-pgrep -fl "uvicorn soc_assistant|streamlit run dashboard" || echo "bersih"
+docker compose up -d api dashboard
 ```
 
-Detail ada di [Langkah 10](#langkah-10--matikan-lab-api-dan-dashboard).
+Cek port sudah dipakai container (bukan proses lain):
+
+```bash
+docker compose ps api dashboard
+lsof -nP -iTCP:8000 -iTCP:8501 -sTCP:LISTEN
+```
+
+**Warning `requested image's platform (linux/amd64) does not match the detected host platform (linux/arm64/v8)`**
+Bukan error, hanya informasi. Image `vulnerables/web-dvwa` **hanya** tersedia
+untuk `linux/amd64`, sedangkan Mac Apple Silicon adalah `arm64`; Docker
+menjalankannya lewat emulasi (Rosetta/qemu). Kontainer tetap `Started` dan DVWA
+tetap berfungsi, hanya sedikit lebih lambat.
+
+Warning ini sudah dihilangkan dengan menuliskan `platform: linux/amd64` pada
+service `dvwa` di `lab/docker-compose.yml`. Bila muncul lagi, berarti baris itu
+hilang/tertimpa — kembalikan lalu jalankan ulang:
+
+```bash
+docker compose up -d
+```
+
+**DVWA tidak bisa dibuka di `http://127.0.0.1:8080` (HTTP 000)**
+Cek dulu apakah DVWA sehat dari dalam lab:
+
+```bash
+docker compose exec -T attacker \
+  curl -s -o /dev/null -w "DVWA internal: %{http_code}\n" http://172.28.0.20/
+```
+
+- **Internal 200/302, host 000** → jembatan `soclab-dvwa-entry` mati. Nyalakan:
+
+  ```bash
+  docker compose up -d dvwa-entry
+  docker compose logs --tail 20 dvwa-entry
+  ```
+
+- **Keduanya 000** → DVWA masih booting (image amd64 dijalankan lewat emulasi,
+  bisa 30–60 detik). Tunggu lalu ulangi, atau lihat
+  `docker compose logs --tail 30 dvwa`.
+
+Catatan: port 8080 **tidak** di-publish langsung dari kontainer `dvwa` karena
+network `soclab` bersifat `internal: true`. Akses host selalu lewat sidecar
+`dvwa-entry` (socat).
 
 **`docker: command not found` / `Cannot connect to the Docker daemon`**
-Docker Desktop belum berjalan. Buka Docker Desktop, tunggu hingga status
-"running", lalu ulangi `docker compose ...`. Bila Docker tidak tersedia,
-gunakan **Alternatif Tanpa Docker** di atas.
+Docker Desktop/Colima belum berjalan. Buka Docker Desktop (atau
+`colima start`), tunggu hingga status "running", lalu ulangi
+`docker compose ...`. Seluruh stack — termasuk CLI dan test — berjalan di dalam
+container, jadi Docker wajib tersedia.
+
+**Perubahan kode tidak muncul di API/dashboard Docker**
+Kode di-mount read-only dari host, tetapi prosesnya tidak auto-reload. Muat
+ulang container:
+
+```bash
+docker compose restart api dashboard
+```
+
+Setelah mengubah `requirements.txt` atau `docker/soc.Dockerfile`, build ulang:
+
+```bash
+docker compose up -d --build
+```
 
 **Ollama tidak terjangkau / model tidak ada**
 
@@ -705,6 +751,15 @@ gunakan **Alternatif Tanpa Docker** di atas.
 ollama serve
 ollama pull qwen2.5:7b-instruct
 ```
+
+> **Mode Docker:** `localhost` di dalam container menunjuk container itu sendiri,
+> bukan laptop Anda. Bila memakai provider `ollama`, ubah `.env` menjadi:
+>
+> ```bash
+> OLLAMA_URL=http://host.docker.internal:11434
+> ```
+>
+> lalu `docker compose up -d api dashboard` (atau `docker compose restart api dashboard`).
 
 **`Timeout reaching Ollama` saat triase/evaluasi**
 Inferensi CPU bisa lebih lambat dari timeout. Naikkan batas waktu di `.env`:
@@ -717,10 +772,11 @@ OLLAMA_TIMEOUT_SECONDS=600
 Panggilan pertama setelah model di-unload juga lebih lambat (model dimuat ulang).
 
 **Provider cloud: `LLM_API_KEY belum diset`**
-Isi `LLM_API_KEY` di `.env`, lalu jalankan ulang proses API/dashboard. Cek:
+Isi `LLM_API_KEY` di `.env`, lalu muat ulang API/dashboard
+(`docker compose up -d api dashboard`). Cek:
 
 ```bash
-.venv/bin/python3 -c "
+docker compose run --rm cli -c "
 from soc_assistant.llm.factory import create_client, provider_label
 print(provider_label(), create_client().check_health())
 "
@@ -753,24 +809,24 @@ Gunakan ID dari respons tersebut untuk `LLM_MODEL`.
 
 **`data/raw/eve.json` tidak muncul setelah lab menyala**
 Tunggu beberapa detik lalu cek log:
-`docker compose -f lab/docker-compose.yml logs --tail 50 suricata`.
+`docker compose logs --tail 50 suricata`.
 
 **Serangan berjalan tapi `eve.json` berisi 0 alert**
 Pastikan rule terbaru sudah dimuat (restart Suricata), lalu ulangi skenario:
 
 ```bash
-docker compose -f lab/docker-compose.yml restart suricata
+docker compose restart suricata
 ```
 
 Rule lab memakai sumber `any`, bukan `$EXTERNAL_NET`, karena penyerang berada di
 dalam `HOME_NET`. Cek juga log pemuatan rule:
-`docker compose -f lab/docker-compose.yml logs --tail 30 suricata | grep -i "rules"`.
+`docker compose logs --tail 30 suricata | grep -i "rules"`.
 
 **DVWA selalu mengalihkan ke `setup.php` / login gagal**
 Database DVWA belum dibuat. Jalankan Langkah 2.3:
 
 ```bash
-docker compose -f lab/docker-compose.yml exec \
+docker compose exec \
   -e LAB_ACK=I_AM_IN_THE_LAB attacker /lab/scripts/setup_dvwa.sh
 ```
 
@@ -782,11 +838,19 @@ chmod +x lab/scripts/*.sh
 ```
 
 **Port 8000 / 8501 sudah dipakai**
-Hentikan proses lain, atau pakai port alternatif:
+Biasanya ada proses lokal lama yang masih menahan port, sehingga container tidak
+bisa bind. Hentikan proses itu lalu nyalakan ulang container:
 
 ```bash
-python3 -m uvicorn soc_assistant.api.main:app --port 8001
-python3 -m streamlit run dashboard/app.py --server.port 8502
+lsof -t -i tcp:8000 -i tcp:8501 -sTCP:LISTEN | xargs kill 2>/dev/null
+docker compose up -d api dashboard
+```
+
+Bila Anda memang perlu port lain, ubah mapping di `docker-compose.yml`
+(bagian `ports:` service `api`/`dashboard`), lalu:
+
+```bash
+docker compose up -d api dashboard
 ```
 
 **Grup terlalu sedikit / terlalu banyak**
@@ -799,6 +863,8 @@ pengulangan skenario.
 
 ```
 .
+├── docker-compose.yml      # Seluruh stack: lab (include) + api + dashboard + cli
+├── docker/soc.Dockerfile   # Image aplikasi (FastAPI, Streamlit, CLI)
 ├── pyproject.toml          # Paket editable + konfigurasi pytest
 ├── .env.example            # Konfigurasi provider, model, DB, window, dsb.
 ├── config/assets.yaml      # Inventaris aset untuk enrichment
@@ -810,7 +876,7 @@ pengulangan skenario.
 ├── src/soc_assistant/      # normalize, ingest, grouping, enrich, llm,
 │                           # triage, eval, db, api, cli
 ├── dashboard/app.py        # Streamlit dashboard
-├── lab/                    # docker-compose, suricata, scripts (termasuk
+├── lab/                    # compose lab, suricata, scripts (termasuk
 │                           # setup_dvwa.sh), wordlists
 ├── scripts/                # smoke_test.py, generate_synthetic_data.py
 ├── tests/                  # unit + integrasi (mock httpx, tanpa API nyata)
@@ -836,4 +902,9 @@ pengulangan skenario.
   prompt menandainya sebagai data, bukan instruksi.
 - Data yang dikirim ke provider cloud hanya data lab sintetis.
 - Semua serangan hanya di dalam lab Docker lokal (`172.28.0.0/24`).
-- `data/soc.db`, `.env`, dan `.venv/` tidak di-commit.
+- `data/soc.db`, `.env`, dan `.venv/` (bila ada) tidak di-commit.
+- Satu perintah `docker compose up -d --build` menjalankan lab + API +
+  dashboard. Lab tetap `internal: true`; API/dashboard ada di network `default`
+  (perlu internet untuk provider cloud) dan hanya bind ke `127.0.0.1`.
+- `docker compose run --rm cli ...` menjalankan CLI di image yang sama, tanpa
+  perlu venv; menulis ke `data/soc.db` dan `reports/` yang sama.

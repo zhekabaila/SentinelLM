@@ -1,0 +1,122 @@
+# Seluruh stack SOC Assistant dalam satu perintah:
+#
+#   docker compose up -d --build
+#
+# Yang dijalankan:
+#   - Lab (dari lab/docker-compose.yml):
+#       dvwa, dvwa-entry, suricata, attacker, benign   -> network internal 172.28.0.0/24
+#   - api       : FastAPI   -> http://127.0.0.1:8000/docs
+#   - dashboard : Streamlit -> http://127.0.0.1:8501
+#   - cli       : CLI one-shot, hanya saat dipanggil (profil "tools")
+#
+# Isolasi network:
+#   - `soclab` tetap `internal: true` (lab tidak punya akses internet).
+#   - api/dashboard/cli berada di network `default` supaya bisa memanggil
+#     provider LLM cloud, dan TIDAK terhubung ke `soclab`.
+#   - Akses dari host hanya lewat bind 127.0.0.1 (DVWA 8080, API 8000,
+#     dashboard 8501), tidak terbuka ke jaringan lain.
+#
+# `name: lab` dipertahankan agar perintah lama tetap jalan, mis.:
+#   docker compose -f lab/docker-compose.yml exec -e LAB_ACK=... attacker /lab/scripts/port_scan.sh
+
+name: lab
+
+include:
+  - path: lab/docker-compose.yml
+
+x-app-common: &app-common
+  image: soc-assistant:local
+  build:
+    context: .
+    dockerfile: docker/soc.Dockerfile
+  env_file:
+    # Opsional: bila .env belum dibuat, container tetap jalan dengan default
+    # (provider ollama). Isi .env untuk provider cloud.
+    - path: .env
+      required: false
+  environment:
+    # Paksa path DB relatif terhadap /app agar bind mount ./data selalu dipakai,
+    # meskipun .env berisi path absolut milik host.
+    DB_PATH: data/soc.db
+  volumes:
+    # Data dan laporan dibagi dengan host (dan dengan Suricata/attacker).
+    - ./data:/app/data
+    - ./reports:/app/reports
+    # Kode & aset read-only: ubah di host, lalu `docker compose restart api dashboard`.
+    - ./src:/app/src:ro
+    - ./dashboard:/app/dashboard:ro
+    - ./config:/app/config:ro
+    - ./prompts:/app/prompts:ro
+    # Dipakai `docker compose run --rm cli ...` untuk test & skrip utilitas.
+    - ./tests:/app/tests:ro
+    - ./scripts:/app/scripts:ro
+    - ./pyproject.toml:/app/pyproject.toml:ro
+  extra_hosts:
+    # Agar provider `ollama` di host bisa dijangkau dari container
+    # (set OLLAMA_URL=http://host.docker.internal:11434 di .env).
+    - "host.docker.internal:host-gateway"
+  restart: unless-stopped
+
+services:
+  api:
+    <<: *app-common
+    container_name: soclab-api
+    command:
+      - python
+      - -m
+      - uvicorn
+      - soc_assistant.api.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  dashboard:
+    <<: *app-common
+    container_name: soclab-dashboard
+    command:
+      - python
+      - -m
+      - streamlit
+      - run
+      - dashboard/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --browser.serverAddress=localhost
+      - --browser.gatherUsageStats=false
+    ports:
+      - "127.0.0.1:8501:8501"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # CLI satu kali pakai, tidak ikut `up` (profil "tools").
+  # Contoh:
+  #   docker compose run --rm cli -m soc_assistant.cli pipeline \
+  #     --eve data/raw/eve.json --attack-log data/raw/attack_log.jsonl
+  #   docker compose run --rm cli -m soc_assistant.eval.baselines --split test
+  cli:
+    <<: *app-common
+    profiles: ["tools"]
+    entrypoint: ["python"]
+    restart: "no"

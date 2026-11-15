@@ -42,7 +42,7 @@ Konteks tugas: Topik 1 (Defensive AI). Luaran wajib: (a) aplikasi yang bisa dija
 - **Target lab:** DVWA di Docker
 - **Evaluasi:** scikit-learn, pandas, matplotlib
 - **Test:** pytest
-- **Manajemen dependensi:** `uv` atau `pip` + `requirements.txt` (pilih satu, konsisten)
+- **Manajemen dependensi:** `pip` + `requirements.txt` di dalam image Docker (`docker/soc.Dockerfile`); host tidak perlu venv
 
 ## 4. Aturan Wajib (Do / Don't)
 
@@ -73,28 +73,32 @@ Konteks tugas: Topik 1 (Defensive AI). Luaran wajib: (a) aplikasi yang bisa dija
 
 ## 6. Perintah Umum
 
+Semua perintah aplikasi memakai Docker Compose; tidak perlu Python/venv di host.
+
 ```bash
-# setup
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env
+# setup (sekali saja)
+test -f .env || cp .env.example .env
 # isi LLM_PROVIDER/LLM_BASE_URL/LLM_API_KEY/LLM_MODEL bila memakai cloud
-ollama pull qwen2.5:7b-instruct
+docker compose build                                # image soc-assistant:local
 
-# jalankan
-docker compose -f lab/docker-compose.yml up -d     # lab (Suricata + DVWA)
-uvicorn soc_assistant.api.main:app --reload         # backend
-streamlit run dashboard/app.py                      # dashboard
+# jalankan (satu perintah: lab + API + dashboard)
+docker compose up -d --build                        # DVWA, Suricata, API :8000, dashboard :8501
+docker compose ps                                   # cek health
 
-# data dan evaluasi
-python -m soc_assistant.cli ingest data/raw/eve.json
-python -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl
-python -m soc_assistant.cli triage --split dev
-python -m soc_assistant.eval.run --split test --model qwen2.5:7b-instruct
+# data dan evaluasi (di dalam image)
+docker compose run --rm cli -m soc_assistant.cli ingest data/raw/eve.json
+docker compose run --rm cli -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl
+docker compose run --rm cli -m soc_assistant.cli triage --split dev
+docker compose run --rm cli -m soc_assistant.eval.run --split test --model qwen2.5:7b-instruct
 
 # test
-pytest -q
+docker compose run --rm cli -m pytest -q
 ```
+
+> Jangan menjalankan `python3`/`pytest` langsung di host: paket hanya ada di
+> image (`/app/src`) atau di `.venv` (mode pengembangan lama). Gunakan
+> `docker compose run --rm cli ...` agar tidak muncul
+> `ModuleNotFoundError: No module named 'soc_assistant'`.
 
 ## 7. Definition of Done (per fitur)
 

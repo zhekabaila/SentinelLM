@@ -38,7 +38,7 @@ payload = {
         "temperature": settings.LLM_TEMPERATURE,  # 0
         "seed": settings.LLM_SEED,                # 42
         "num_ctx": settings.LLM_NUM_CTX,          # 4096
-        "num_predict": settings.LLM_NUM_PREDICT,  # 600
+        "num_predict": settings.LLM_NUM_PREDICT,  # 1200
     },
 }
 ```
@@ -71,6 +71,9 @@ payload = {
 - **Timeout:** dicatat sebagai `raw_response` dan dihitung gagal.
 - **Penolakan konten** (`refusal` / `finish_reason=content_filter`): alasan
   disimpan sebagai `raw_response`, `valid_json=0`.
+- **Respons terpotong** (`finish_reason=length`): klien menaikkan `max_tokens`
+  (2×, maksimum 4096) sebelum retry, karena model reasoning cloud kadang
+  menghabiskan jatah token sebelum menulis JSON.
 - **Seed:** provider cloud belum tentu mendukung `seed`; determinisme
   mengandalkan `temperature=0` dan dicatat sebagai keterbatasan di laporan.
 

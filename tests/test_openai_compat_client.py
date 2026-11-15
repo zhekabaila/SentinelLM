@@ -135,6 +135,24 @@ def test_triage_retries_after_invalid_json(monkeypatch):
     assert result["attempts"] == 2
 
 
+def test_truncated_response_retries_with_larger_max_tokens(monkeypatch, caplog):
+    truncated = json.dumps(VALID)[:40]
+    recorder = install_fake_httpx(
+        monkeypatch,
+        [
+            chat_response(truncated, finish_reason="length"),
+            chat_response(json.dumps(VALID)),
+        ],
+    )
+    with caplog.at_level("WARNING"):
+        result = make_client(max_tokens=100).triage("system", "user")
+    assert result["valid_json"] == 1
+    assert result["attempts"] == 2
+    assert recorder[0]["json"]["max_tokens"] == 100
+    assert recorder[1]["json"]["max_tokens"] > recorder[0]["json"]["max_tokens"]
+    assert any("terpotong" in record.message for record in caplog.records)
+
+
 def test_all_attempts_invalid_preserves_raw(monkeypatch):
     install_fake_httpx(
         monkeypatch,

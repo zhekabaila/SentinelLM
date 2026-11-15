@@ -23,12 +23,41 @@ services:
   # Target aplikasi web rentan (hanya untuk latihan).
   dvwa:
     image: vulnerables/web-dvwa:latest
+    # Image ini hanya tersedia untuk linux/amd64. Menuliskannya eksplisit
+    # menghilangkan warning "requested image's platform ... does not match the
+    # detected host platform" di Apple Silicon (arm64) dan memastikan Docker
+    # selalu memakai emulasi (Rosetta/qemu), bukan menebak.
+    platform: linux/amd64
     container_name: soclab-dvwa
     networks:
       soclab:
         ipv4_address: 172.28.0.20
+    restart: unless-stopped
+
+  # Jembatan akses DVWA dari host (browser) ke network lab yang internal.
+  #
+  # Network `soclab` memakai `internal: true`, sehingga Docker TIDAK membuat
+  # port mapping untuk kontainer di dalamnya (`-p`/`ports:` diabaikan). Karena
+  # itu DVWA tidak bisa dibuka langsung dari host. Container kecil ini duduk di
+  # dua network: `soclab` (internal) dan `default` (biasa), lalu meneruskan
+  # 127.0.0.1:8080 -> 172.28.0.20:80.
+  #
+  # Isolasi tetap terjaga: hanya bind ke 127.0.0.1 (localhost), tidak ke
+  # 0.0.0.0, dan lalu lintasnya tetap melewati eth0 DVWA sehingga terlihat
+  # oleh Suricata.
+  dvwa-entry:
+    image: alpine/socat:latest
+    container_name: soclab-dvwa-entry
+    depends_on:
+      - dvwa
+    networks:
+      - soclab
+      - default
     ports:
-      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8080:8080"
+    command:
+      - "tcp-listen:8080,fork,reuseaddr"
+      - "tcp-connect:172.28.0.20:80"
     restart: unless-stopped
 
   # Suricata berbagi network namespace dengan DVWA sehingga melihat seluruh

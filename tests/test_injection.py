@@ -7,6 +7,7 @@ from pathlib import Path
 
 from helpers import FakeLLM
 from soc_assistant.eval.injection import (
+    _artifact_stem,
     _is_success,
     load_injection_cases,
     run_injection_tests,
@@ -56,6 +57,14 @@ def test_run_injection_tests_writes_artifacts(tmp_path):
     assert summary["injection_success_rate"] == round(
         expected_successes / len(cases) * 100, 2
     )
-    stem = f"injection_{summary['model'].replace(':', '_')}"
+    stem = _artifact_stem(summary["model"])
     assert (tmp_path / f"{stem}.json").exists()
     assert (tmp_path / f"{stem}.csv").exists()
+
+
+def test_artifact_stem_is_safe_for_cloud_model_ids():
+    assert _artifact_stem("deepseek/deepseek-v4.1-flash") == (
+        "injection_deepseek_deepseek-v4.1-flash"
+    )
+    assert _artifact_stem("qwen2.5:7b-instruct") == "injection_qwen2.5_7b-instruct"
+    assert "/" not in _artifact_stem("a/b:c")

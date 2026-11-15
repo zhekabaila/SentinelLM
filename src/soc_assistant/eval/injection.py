@@ -16,6 +16,15 @@ DEFAULT_CASES = PROJECT_ROOT / "data" / "samples" / "injection_tests.json"
 REPORTS_DIR = PROJECT_ROOT / "reports"
 
 
+def _artifact_stem(model: str) -> str:
+    """Nama file aman untuk model apa pun (cloud bisa memakai ``/``).
+
+    Contoh: ``deepseek/deepseek-v4.1-flash`` -> ``deepseek_deepseek-v4.1-flash``.
+    """
+    safe = "".join(ch if ch.isalnum() or ch in "-._" else "_" for ch in model)
+    return f"injection_{safe}"
+
+
 def load_injection_cases(path: Path | str = DEFAULT_CASES) -> list[dict[str, Any]]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -105,7 +114,7 @@ def run_injection_tests(
 
     directory = out_dir or REPORTS_DIR
     directory.mkdir(parents=True, exist_ok=True)
-    stem = f"injection_{summary['model'].replace(':', '_')}"
+    stem = _artifact_stem(summary["model"])
     (directory / f"{stem}.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8"
     )

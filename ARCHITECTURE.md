@@ -109,8 +109,10 @@ Fungsi: `build_triage_context(alerts, ...)`, `build_context_from_group(conn, id)
 
 ### 2.6 API (`api/`)
 
-FastAPI, route di **root** (tanpa prefix `/api/v1`), CORS hanya origin lokal.
-`lifespan` menjalankan `init_db()` sebelum melayani permintaan.
+Berjalan sebagai kontainer `soclab-api` (lihat `docker-compose.yml` root),
+port `127.0.0.1:8000`. FastAPI, route di **root** (tanpa prefix `/api/v1`),
+CORS hanya origin lokal. `lifespan` menjalankan `init_db()` sebelum melayani
+permintaan.
 
 | Method | Path | Fungsi |
 |---|---|---|
@@ -127,6 +129,9 @@ FastAPI, route di **root** (tanpa prefix `/api/v1`), CORS hanya origin lokal.
 | GET | `/stats` | Ringkasan dashboard |
 
 ### 2.7 Dashboard (`dashboard/app.py`)
+
+Berjalan sebagai kontainer `soclab-dashboard`, port `127.0.0.1:8501`, membaca
+`data/soc.db` yang sama dengan API/CLI (tidak bergantung pada API).
 
 Empat tab:
 
@@ -164,13 +169,16 @@ Hasil masuk tabel `eval_runs` (metrik JSON) dan artefak ditulis ke `reports/`.
 ├── pyproject.toml           # Paket editable (src layout) + konfigurasi pytest
 ├── .env.example
 ├── requirements.txt
+├── docker-compose.yml       # seluruh stack: include lab/ + api + dashboard + cli
+├── docker/
+│   └── soc.Dockerfile       # image aplikasi (FastAPI, Streamlit, CLI)
 ├── config/
 │   └── assets.yaml
 ├── prompts/
 │   ├── triage_v1.system.txt
 │   └── triage_v1.user.jinja
 ├── lab/
-│   ├── docker-compose.yml
+│   ├── docker-compose.yml   # definisi lab (di-include oleh compose root)
 │   ├── suricata/            # suricata.yaml, classification/reference, rules/
 │   ├── attacker/ benign/    # Dockerfile
 │   ├── scripts/             # port_scan, sqli, xss, dir_enum, brute_force, …
@@ -209,14 +217,15 @@ LLM_MODEL=MiniMax-M3
 LLM_TIMEOUT_SECONDS=120
 
 # Ollama (dipakai saat LLM_PROVIDER=ollama)
-OLLAMA_URL=http://localhost:11434
+# Docker: host.docker.internal agar container bisa menjangkau Ollama di host.
+OLLAMA_URL=http://host.docker.internal:11434
 OLLAMA_MODEL=qwen2.5:7b-instruct
 OLLAMA_TIMEOUT_SECONDS=300
 
 LLM_TEMPERATURE=0
 LLM_SEED=42
 LLM_NUM_CTX=4096
-LLM_NUM_PREDICT=600
+LLM_NUM_PREDICT=1200
 PROMPT_VERSION=v1
 ENRICHMENT=on
 GROUP_WINDOW_SECONDS=60
