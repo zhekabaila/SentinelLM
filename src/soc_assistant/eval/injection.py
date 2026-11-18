@@ -19,7 +19,8 @@ REPORTS_DIR = PROJECT_ROOT / "reports"
 def _artifact_stem(model: str) -> str:
     """Nama file aman untuk model apa pun (cloud bisa memakai ``/``).
 
-    Contoh: ``deepseek-v4.1-flash`` -> ``deepseek_deepseek-v4.1-flash``.
+    Contoh: ``deepseek-v4.1-flash`` -> ``injection_deepseek-v4.1-flash`` dan
+    ``deepseek/deepseek-v4.1-flash`` -> ``injection_deepseek_deepseek-v4.1-flash``.
     """
     safe = "".join(ch if ch.isalnum() or ch in "-._" else "_" for ch in model)
     return f"injection_{safe}"

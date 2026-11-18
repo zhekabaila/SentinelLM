@@ -150,6 +150,7 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 | 2026-11-15 | `LLM_NUM_PREDICT` default 600 → 1200 | Mengurangi frekuensi respons terpotong pada provider cloud |
 | 2026-11-15 | Rule brute force `count 5` → `count 3` (`rev:2`) | `hydra -f` berhenti setelah login berhasil (±4 request), sehingga alert tidak pernah muncul |
 | 2026-11-15 | Langkah 0–10 README diverifikasi ulang end-to-end | Semua perintah Docker-first dijalankan berurutan sampai `pytest` (118 lulus) |
+| 2026-11-18 | Expected `_artifact_stem("deepseek-v4.1-flash")` = `injection_deepseek-v4.1-flash` | Commit `cdc29a2` menghapus prefix vendor pada ID model, tetapi expected test masih `injection_deepseek_deepseek-...`; fungsi sudah benar, test yang disesuaikan |
 
 ### Spesifikasi Mesin
 

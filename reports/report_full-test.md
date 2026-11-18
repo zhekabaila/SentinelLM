@@ -5,7 +5,7 @@
 - Prompt: `v1`
 - Enrichment: `on`
 - Jumlah grup: **4**
-- Dibuat: 2026-11-18T15:01:05
+- Dibuat: 2026-11-18T15:13:10
 
 ## T1 — Eskalasi biner (metrik utama)
 
@@ -46,10 +46,10 @@
 |---|---|
 | valid_json_rate | 100.00% |
 | inconsistency_rate | 0.00% |
-| avg latency | 15284 ms |
-| median latency | 13954 ms |
-| p95 latency | 22692 ms |
-| avg attempts | 2.00 |
+| avg latency | 18694 ms |
+| median latency | 17539 ms |
+| p95 latency | 24627 ms |
+| avg attempts | 1.25 |
 
 ## Analisis error (T1)
 
