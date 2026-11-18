@@ -1,8 +1,8 @@
 {
-  "run_id": 2,
+  "run_id": 3,
   "provider": "openai_compat",
   "base_url": "https://ai.databyte.co.id/v1",
-  "model": "deepseek/deepseek-v4.1-flash",
+  "model": "deepseek-v4.1-flash",
   "name": "full-test",
   "split": "test",
   "prompt_version": "v1",

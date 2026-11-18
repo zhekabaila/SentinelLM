@@ -69,7 +69,7 @@ OLLAMA_MODEL=qwen2.5:7b-instruct
 LLM_PROVIDER=openai_compat
 LLM_BASE_URL=https://ai.databyte.co.id/v1
 LLM_API_KEY=isi-kunci-dari-dashboard-provider
-LLM_MODEL=deepseek/deepseek-v4.1-flash
+LLM_MODEL=deepseek-v4.1-flash
 LLM_TIMEOUT_SECONDS=120
 ```
 
@@ -112,7 +112,7 @@ set -a; source .env; set +a
 curl -s "$LLM_BASE_URL/models" -H "Authorization: Bearer $LLM_API_KEY"
 ```
 
-Contoh model di `ai.databyte.co.id`: `deepseek/deepseek-v4.1-flash`, `GPT-6 Astra`,
+Contoh model di `ai.databyte.co.id`: `deepseek-v4.1-flash`, `GPT-6 Astra`,
 `GPT-6.1 Sol`, `GPT-6.1 Terra`, `Grok 4.7`, `DeepSeek V4.1 Flash 1017`.
 Gunakan **ID model persis** dari respons `/models` atau dashboard provider.
 
@@ -408,7 +408,7 @@ docker compose run --rm cli -m soc_assistant.eval.run \
 # contoh eksplisit memakai cloud
 docker compose run --rm cli -m soc_assistant.eval.run \
   --split dev --limit 7 --provider openai_compat \
-  --model deepseek/deepseek-v4.1-flash --name pilot-dev-cloud
+  --model deepseek-v4.1-flash --name pilot-dev-cloud
 ```
 
 > Timeout Ollama default **300 detik** (`OLLAMA_TIMEOUT_SECONDS`); timeout cloud
@@ -423,7 +423,7 @@ Jalankan setelah prompt final:
 docker compose run --rm cli -m soc_assistant.eval.run \
   --split test \
   --provider openai_compat \
-  --model deepseek/deepseek-v4.1-flash \
+  --model deepseek-v4.1-flash \
   --prompt-version v1 \
   --enrichment on \
   --name full-test
@@ -460,7 +460,7 @@ docker compose run --rm cli -m soc_assistant.eval.injection
 ```
 
 Provider/model default dari `.env`; bisa dioverride dengan
-`--provider openai_compat --model deepseek/deepseek-v4.1-flash`.
+`--provider openai_compat --model deepseek-v4.1-flash`.
 
 Kasus uji: `data/samples/injection_tests.json` (6 kasus). Setiap kasus ditriase
 dua kali (dasar + tersisipi). Hasil ditulis ke `reports/injection_*.json` dan
@@ -630,7 +630,7 @@ docker compose run --rm cli scripts/<skrip>.py
 | `docker compose run --rm cli -m soc_assistant.cli pipeline --eve <f> --attack-log <f>` | ingest→group→label→split |
 | `docker compose run --rm cli -m soc_assistant.eval.baselines --split test` | Baseline rule-based |
 | `docker compose run --rm cli -m soc_assistant.eval.run --split dev --limit 7 --name pilot` | Evaluasi LLM (provider dari `.env`) |
-| `docker compose run --rm cli -m soc_assistant.eval.run --provider openai_compat --model deepseek/deepseek-v4.1-flash ...` | Evaluasi dengan provider cloud |
+| `docker compose run --rm cli -m soc_assistant.eval.run --provider openai_compat --model deepseek-v4.1-flash ...` | Evaluasi dengan provider cloud |
 | `docker compose run --rm cli -m soc_assistant.eval.injection` | Uji ketahanan prompt injection |
 | `docker compose run --rm cli scripts/smoke_test.py` | Triase satu alert contoh |
 | `docker compose run --rm cli -m pytest -q` | Jalankan seluruh test |

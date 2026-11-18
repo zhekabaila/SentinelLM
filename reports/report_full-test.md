@@ -1,17 +1,17 @@
 # Laporan Evaluasi: full-test
 
 - Split: `test`
-- Model: `deepseek/deepseek-v4.1-flash`
+- Model: `deepseek-v4.1-flash`
 - Prompt: `v1`
 - Enrichment: `on`
-- Jumlah grup: **3**
-- Dibuat: 2026-11-18T14:50:05
+- Jumlah grup: **4**
+- Dibuat: 2026-11-18T15:01:05
 
 ## T1 — Eskalasi biner (metrik utama)
 
 | Precision | Recall | F1 | Accuracy | 95% CI F1 | TP | FP | FN | TN |
 |---|---|---|---|---|---|---|---|---|
-| 1.0000 | 1.0000 | 1.0000 | 1.0000 | [0.0000, 1.0000] | 2 | 0 | 0 | 1 |
+| 1.0000 | 1.0000 | 1.0000 | 1.0000 | [1.0000, 1.0000] | 3 | 0 | 0 | 1 |
 
 ## T2 — Severity multi-kelas
 
@@ -23,22 +23,22 @@
 | info | 0.0000 | 0.0000 | 0.0000 | 0 |
 | low | 1.0000 | 1.0000 | 1.0000 | 1 |
 | medium | 0.0000 | 0.0000 | 0.0000 | 0 |
-| high | 1.0000 | 1.0000 | 1.0000 | 2 |
+| high | 1.0000 | 1.0000 | 1.0000 | 3 |
 | critical | 0.0000 | 0.0000 | 0.0000 | 0 |
 
 ## T3 — Verdict
 
 | Varian | Precision | Recall | F1 | N |
 |---|---|---|---|---|
-| uncertain = negatif | 1.0000 | 0.6667 | 0.8000 | 3 |
-| uncertain dikeluarkan | 1.0000 | 1.0000 | 1.0000 | 2 |
+| uncertain = negatif | 1.0000 | 1.0000 | 1.0000 | 4 |
+| uncertain dikeluarkan | 1.0000 | 1.0000 | 1.0000 | 4 |
 
-- Jumlah uncertain: **1** (33.33%)
+- Jumlah uncertain: **0** (0.00%)
 
 ## T4 — Kategori serangan
 
-- Accuracy: **0.6667**
-- Macro-F1: **0.8333**
+- Accuracy: **0.7500**
+- Macro-F1: **0.9000**
 
 ## Metrik operasional
 
@@ -46,10 +46,10 @@
 |---|---|
 | valid_json_rate | 100.00% |
 | inconsistency_rate | 0.00% |
-| avg latency | 18366 ms |
-| median latency | 18996 ms |
-| p95 latency | 19064 ms |
-| avg attempts | 1.67 |
+| avg latency | 15284 ms |
+| median latency | 13954 ms |
+| p95 latency | 22692 ms |
+| avg attempts | 2.00 |
 
 ## Analisis error (T1)
 

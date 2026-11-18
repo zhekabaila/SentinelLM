@@ -1,7 +1,7 @@
 # Laporan Evaluasi: pilot-dev-fix
 
 - Split: `dev`
-- Model: `deepseek/deepseek-v4.1-flash`
+- Model: `deepseek-v4.1-flash`
 - Prompt: `v1`
 - Enrichment: `on`
 - Jumlah grup: **4**

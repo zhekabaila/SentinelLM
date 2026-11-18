@@ -70,7 +70,7 @@ docker compose run --rm cli -m soc_assistant.eval.run --split test --provider ol
 
 # cloud OpenAI-compatible
 docker compose run --rm cli -m soc_assistant.eval.run --split test --provider openai_compat \
-  --model deepseek/deepseek-v4.1-flash --prompt-version v1 --enrichment on --name "E1-cloud-minimax"
+  --model deepseek-v4.1-flash --prompt-version v1 --enrichment on --name "E1-cloud-minimax"
 ```
 
 `reports/model_comparison.csv` menggabungkan metrik semua run. Sumber

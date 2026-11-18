@@ -63,7 +63,7 @@ def test_run_injection_tests_writes_artifacts(tmp_path):
 
 
 def test_artifact_stem_is_safe_for_cloud_model_ids():
-    assert _artifact_stem("deepseek/deepseek-v4.1-flash") == (
+    assert _artifact_stem("deepseek-v4.1-flash") == (
         "injection_deepseek_deepseek-v4.1-flash"
     )
     assert _artifact_stem("qwen2.5:7b-instruct") == "injection_qwen2.5_7b-instruct"

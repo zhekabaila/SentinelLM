@@ -213,7 +213,7 @@ Hasil masuk tabel `eval_runs` (metrik JSON) dan artefak ditulis ke `reports/`.
 LLM_PROVIDER=ollama
 LLM_BASE_URL=https://ai.databyte.co.id/v1
 LLM_API_KEY=            # hanya di .env, jangan di-commit
-LLM_MODEL=deepseek/deepseek-v4.1-flash
+LLM_MODEL=deepseek-v4.1-flash
 LLM_TIMEOUT_SECONDS=120
 
 # Ollama (dipakai saat LLM_PROVIDER=ollama)

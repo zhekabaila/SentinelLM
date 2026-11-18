@@ -7,7 +7,7 @@ Provider dipilih lewat `.env` (`LLM_PROVIDER`):
 | Provider | Variabel model | Default | Catatan |
 |---|---|---|---|
 | `ollama` (lokal) | `OLLAMA_MODEL` | `qwen2.5:7b-instruct` | Evaluasi final dan demo luring |
-| `openai_compat` (cloud) | `LLM_MODEL` | `deepseek/deepseek-v4.1-flash` | API OpenAI-compatible, mis. `ai.databyte.co.id` |
+| `openai_compat` (cloud) | `LLM_MODEL` | `deepseek-v4.1-flash` | API OpenAI-compatible, mis. `ai.databyte.co.id` |
 
 Model Ollama pembanding: `llama3.1:8b` (belum dijalankan di mesin ini) dan
 `qwen2.5:3b-instruct` (pengembangan cepat). Untuk provider cloud, daftar model

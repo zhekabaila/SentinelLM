@@ -2,7 +2,7 @@
   "run_id": 1,
   "provider": "openai_compat",
   "base_url": "https://ai.databyte.co.id/v1",
-  "model": "deepseek/deepseek-v4.1-flash",
+  "model": "deepseek-v4.1-flash",
   "name": "pilot-dev",
   "split": "dev",
   "prompt_version": "v1",
