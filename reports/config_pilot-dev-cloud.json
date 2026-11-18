@@ -2,7 +2,7 @@
   "run_id": 2,
   "provider": "openai_compat",
   "base_url": "https://ai.databyte.co.id/v1",
-  "model": "MiniMax-M3",
+  "model": "deepseek/deepseek-v4.1-flash",
   "name": "pilot-dev-cloud",
   "split": "dev",
   "prompt_version": "v1",

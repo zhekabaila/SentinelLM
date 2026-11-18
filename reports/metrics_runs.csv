@@ -1,5 +1,7 @@
 run,name,split,model,prompt_version,enrichment,n,precision,recall,f1,f1_ci_low,f1_ci_high,accuracy,tp,fp,fn,tn,macro_f1,within_one_accuracy,t3_precision,t3_recall,t3_f1,t4_accuracy,t4_macro_f1,valid_json_rate,inconsistency_rate,avg_latency_ms,median_latency_ms,p95_latency_ms,avg_attempts
 4,pilot-dev-diverse,dev,qwen2.5:7b-instruct,v1,on,7,1.0,0.5,0.6667,0.0,1.0,0.8571,1,0,1,5,0.3143,0.8571,1.0,0.8333,0.9091,0.8571,0.8095,100.0,14.29,117916.14,112026.0,191969.2,1.14
 1,pilot-dev,dev,deepseek/deepseek-v4.1-flash,v1,on,4,0.3333,1.0,0.5,0.0,1.0,0.5,1,2,0,1,0.3889,0.75,1.0,1.0,1.0,1.0,1.0,100.0,0.0,11648.5,11438.0,16605.55,1.5
-2,full-test,test,MiniMax-M3,v1,on,2,1.0,1.0,1.0,1.0,1.0,1.0,2,0,0,0,1.0,1.0,1.0,1.0,1.0,0.5,0.6667,100.0,0.0,6898.5,6898.5,7066.35,1.0
+2,full-test,test,deepseek/deepseek-v4.1-flash,v1,on,2,1.0,1.0,1.0,1.0,1.0,1.0,2,0,0,0,1.0,1.0,1.0,1.0,1.0,0.5,0.6667,100.0,0.0,6898.5,6898.5,7066.35,1.0
 1,pilot-dev,dev,deepseek/deepseek-v4.1-flash,v1,on,4,0.3333,1.0,0.5,0.0,1.0,0.5,1,2,0,1,0.3889,0.75,1.0,1.0,1.0,1.0,1.0,100.0,0.0,11648.5,11438.0,16605.55,1.5
+1,pilot-dev,dev,deepseek/deepseek-v4.1-flash,v1,on,4,0.25,1.0,0.4,0.0,0.8571,0.25,1,3,0,0,0.1333,0.5,1.0,1.0,1.0,0.5,0.4167,100.0,0.0,12231.0,12615.0,14535.55,1.0
+2,full-test,test,deepseek/deepseek-v4.1-flash,v1,on,3,1.0,1.0,1.0,0.0,1.0,1.0,2,0,0,1,1.0,1.0,1.0,0.6667,0.8,0.6667,0.8333,100.0,0.0,18365.67,18996.0,19063.5,1.67

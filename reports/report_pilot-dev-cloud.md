@@ -1,7 +1,7 @@
 # Laporan Evaluasi: pilot-dev-cloud
 
 - Split: `dev`
-- Model: `MiniMax-M3`
+- Model: `deepseek/deepseek-v4.1-flash`
 - Prompt: `v1`
 - Enrichment: `on`
 - Jumlah grup: **4**

@@ -556,7 +556,7 @@ def main() -> None:
         page_icon="🛡️",
         layout="wide",
     )
-    st.title("🛡️ SOC Assistant")
+    st.title("SOC Assistant")
 
     with st.sidebar:
         st.subheader("Provider LLM")

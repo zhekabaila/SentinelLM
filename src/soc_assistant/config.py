@@ -30,7 +30,7 @@ class Settings(BaseSettings):
         default="https://ai.databyte.co.id/v1", alias="LLM_BASE_URL"
     )
     LLM_API_KEY: str = Field(default="", alias="LLM_API_KEY")
-    LLM_MODEL: str = Field(default="MiniMax-M3", alias="LLM_MODEL")
+    LLM_MODEL: str = Field(default="deepseek/deepseek-v4.1-flash", alias="LLM_MODEL")
     LLM_TIMEOUT_SECONDS: int = Field(default=120, alias="LLM_TIMEOUT_SECONDS")
 
     # ------------------------------------------------------------------
