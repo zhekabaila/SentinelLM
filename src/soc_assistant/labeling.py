@@ -44,6 +44,27 @@ def load_attack_log(path: Path | str) -> list[dict[str, Any]]:
     return runs
 
 
+def _seconds_outside(ts: datetime, start: datetime, end: datetime) -> float:
+    """Jarak (detik) dari ``ts`` ke interval ``[start, end]``; 0 bila di dalam."""
+    if ts < start:
+        return (start - ts).total_seconds()
+    if ts > end:
+        return (ts - end).total_seconds()
+    return 0.0
+
+
+def _overlap_seconds(
+    left_start: datetime,
+    left_end: datetime,
+    right_start: datetime,
+    right_end: datetime,
+) -> float:
+    """Lama irisan dua interval dalam detik; 0 bila tidak beririsan."""
+    start = max(left_start, right_start)
+    end = min(left_end, right_end)
+    return max(0.0, (end - start).total_seconds())
+
+
 def _match_runs(
     group: dict[str, Any],
     runs: Iterable[dict[str, Any]],
@@ -51,10 +72,21 @@ def _match_runs(
     before_seconds: int = 2,
     after_seconds: int = 5,
 ) -> list[dict[str, Any]]:
+    """Cocokkan grup ke run serangan, terdekat lebih dulu.
+
+    Jendela toleransi saja tidak cukup: skrip serangan yang dijalankan
+    berdekatan (mis. SQLi lalu XSS dalam hitungan detik) membuat beberapa run
+    sama-sama "cocok". Karena itu kandidat diurutkan berdasarkan jarak waktu
+    dari ``first_ts`` grup ke interval run, lalu irisan interval, lalu waktu
+    mulai. Dengan begitu alert login dari skrip XSS tidak salah dianggap milik
+    run SQLi yang sudah selesai beberapa detik sebelumnya.
+    """
     first_ts = _parse_ts(group.get("first_ts"))
+    last_ts = _parse_ts(group.get("last_ts")) or first_ts
     if first_ts is None:
         return []
-    matches = []
+
+    candidates: list[tuple[float, float, datetime, dict[str, Any]]] = []
     for run in runs:
         if run.get("src_ip") != group.get("src_ip"):
             continue
@@ -66,9 +98,14 @@ def _match_runs(
             continue
         window_start = start - timedelta(seconds=before_seconds)
         window_end = end + timedelta(seconds=after_seconds)
-        if window_start <= first_ts <= window_end:
-            matches.append(run)
-    return matches
+        if not (window_start <= first_ts <= window_end):
+            continue
+        distance = _seconds_outside(first_ts, start, end)
+        overlap = _overlap_seconds(first_ts, last_ts, start, end)
+        candidates.append((distance, -overlap, start, run))
+
+    candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [item[3] for item in candidates]
 
 
 def label_groups(
@@ -111,8 +148,8 @@ def label_groups(
         )
         notes_parts: list[str] = []
         if matches:
-            # Urutkan berdasarkan waktu mulai, pilih yang paling awal.
-            matches.sort(key=lambda r: r.get("start_ts") or "")
+            # _match_runs sudah mengurutkan kandidat: paling dekat secara waktu
+            # lebih dulu, lalu irisan interval terbesar.
             run = matches[0]
             attack_type = _canonical_attack_type(run.get("attack_type", "benign"))
             severity = run.get("expected_severity") or "info"
@@ -122,7 +159,10 @@ def label_groups(
                 notes_parts.append("trafik benign")
             distinct_runs = {r.get("run_id") for r in matches}
             if len(distinct_runs) > 1:
-                notes_parts.append("needs_review: cocok dengan >1 run")
+                notes_parts.append(
+                    "needs_review: cocok dengan >1 run; dipilih run terdekat "
+                    f"{run.get('run_id')}"
+                )
                 stats["needs_review"] += 1
             run_id = run.get("run_id")
         else:

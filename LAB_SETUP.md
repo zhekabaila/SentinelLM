@@ -172,13 +172,32 @@ sintetis (§7) dan nyatakan eksplisit di laporan.
 
 Modul: `docker compose run --rm cli -m soc_assistant.cli label --attack-log data/raw/attack_log.jsonl`
 
-Algoritma per `alert_group`:
-1. Cari entri `attack_log` dengan `src_ip` sama dan `[start_ts − 2s, end_ts + 5s]` yang memuat `first_ts` grup.
-2. **Ketemu** → `gt_attack_type` dan `gt_severity` dari entri; `gt_is_attack = (attack_type != "benign")`; `label_source = "auto"`; `attack_run_id` diisi.
-3. **Tidak ketemu** → `gt_attack_type = "benign"`, `gt_is_attack = 0`, `gt_severity = "info"`, tandai `needs_review` di `notes`.
-4. Satu grup menimpa dua run → tandai `needs_review`.
+Algoritma per `alert_group` (implementasi: `src/soc_assistant/labeling.py`):
+
+1. Ambil hanya entri `attack_log` dengan `src_ip` sama (dan `dst_ip` sama bila
+   diisi).
+2. Saring kandidat yang jendelanya `[start_ts − 2s, end_ts + 5s]` memuat
+   `first_ts` grup.
+3. Urutkan kandidat dengan prioritas: **jarak `first_ts` ke interval run**
+   (terdekat dulu) → **lama irisan interval** grup/run (terbesar dulu) →
+   **waktu mulai run**. Ambil kandidat pertama.
+4. **Ketemu** → `gt_attack_type` dan `gt_severity` dari run terpilih;
+   `gt_is_attack = (attack_type != "benign")`; `label_source = "auto"`;
+   `attack_run_id` diisi. Jika ada >1 run yang cocok, tambahkan catatan
+   `needs_review: ... dipilih run terdekat <run_id>`.
+5. **Tidak ketemu** → `gt_attack_type = "benign"`, `gt_is_attack = 0`,
+   `gt_severity = "info"`, tandai `needs_review` di `notes`.
+
+> **Mengapa bukan run paling awal?** Skrip serangan dijalankan berdekatan
+> (mis. SQLi selesai 15:09:02, XSS mulai 15:09:03). Jendela toleransi saja
+> membuat alert login dari skrip XSS ikut cocok dengan run SQLi. Dengan
+> pengurutan jarak/irisan, alert tersebut menempel ke run XSS yang benar.
+> **Nama signature tidak menentukan label** — yang menentukan adalah run
+> aktivitas terdekat.
 
 **Review manual:** seluruh grup `needs_review`, ditambah sampel acak 20% dari label otomatis, diperiksa oleh **dua anggota**. Koreksi diberi `label_source = "manual"` dan alasannya dicatat di `notes`. Hitung kesepakatan antar-anotator (Cohen's kappa) pada sampel untuk laporan.
+
+Audit cepat: `reports/labels_review.csv` (dibuat oleh `scripts/build_report_data.py`) memuat semua grup, label, `attack_run_id`, dan `notes`. Dataset sintetis yang baru dibuat harus menghasilkan **160 label, 0 `needs_review`**.
 
 **Penyesuaian severity oleh bukti:** brute force yang akhirnya berhasil login (status 302 ke halaman dalam, atau log DVWA) dinaikkan menjadi `high`. SQLi yang tidak menghasilkan data (status error) tetap `medium`. Catat alasannya di `notes`.
 

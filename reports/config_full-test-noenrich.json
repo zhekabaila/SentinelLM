@@ -3,14 +3,14 @@
   "provider": "openai_compat",
   "base_url": "https://ai.databyte.co.id/v1",
   "model": "deepseek-v4.1-flash",
-  "name": "pilot-dev-cloud",
-  "split": "dev",
+  "name": "full-test-noenrich",
+  "split": "test",
   "prompt_version": "v1",
-  "enrichment": "on",
+  "enrichment": "off",
   "temperature": 0.0,
   "seed": 42,
   "num_ctx": 4096,
-  "num_predict": 600,
+  "num_predict": 1200,
   "group_window_seconds": 60,
   "payload_max_chars": 500
 }

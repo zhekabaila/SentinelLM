@@ -32,8 +32,9 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 | Dashboard Streamlit (4 tab) | Selesai | `dashboard/app.py` |
 | Docker lab + skrip serangan | Selesai (kode), belum dijalankan di mesin ini | `lab/` |
 | Dataset nyata ≥400 alert / ≥150 grup | **Belum** — diganti dataset sintetis 549/160 | `data/raw/eve_synthetic.json` |
-| Evaluasi LLM skala penuh | **Sebagian** — pilot 7 grup stratified | `reports/report_pilot-dev-diverse.md` |
-| 3 model + ablasi enrichment penuh | **Belum** — hanya 1 model, 1 konfigurasi | — |
+| Evaluasi LLM skala penuh | Selesai — 2 run penuh test 110 grup; T1 F1 0.8000–0.8163 (on) / 0.5263–0.7556 (off) | `reports/report_full-test.md` |
+| Ablasi enrichment on vs off | Selesai — on selalu menaikkan recall & F1; besar selisih bervariasi antar-run | `reports/run_summary.csv` |
+| Perbandingan 3 model | **Belum dijalankan** — perintah & dukungan `execute.sh --compare-models` sudah siap dan diuji end-to-end; butuh `ollama pull` 3 model (6–11 jam di CPU) | `README.md` §6.4, `reports/model_comparison.csv` |
 | Laporan akhir + video demo | **Belum** | `REPORT_AND_DEMO.md` |
 
 ---
@@ -98,8 +99,10 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 - [x] Pilot evaluasi LLM: 7 grup dev stratified (semua attack_type)
 - [ ] Evaluasi **3 model** pada split test penuh
       (`qwen2.5:7b-instruct`, `llama3.1:8b`, `qwen2.5:3b-instruct`)
-- [ ] Ablasi penuh `enrichment on` vs `off` pada test set
+- [x] Ablasi penuh `enrichment on` vs `off` pada test set (110 grup)
 - [ ] Analisis kualitatif ≥10 FP dan ≥10 FN dari test set penuh
+      (tersedia 2 FP + 8 FN T1 pada run terbaru; 16 severity mismatch,
+      7 verdict mismatch, dan 1 category mismatch untuk analisis tambahan)
 - [x] Grafik/tabel dasar untuk laporan (confusion matrix, error CSV)
 
 ## Fase 6 — Deliverable · peran C
@@ -151,6 +154,10 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 | 2026-11-15 | Rule brute force `count 5` → `count 3` (`rev:2`) | `hydra -f` berhenti setelah login berhasil (±4 request), sehingga alert tidak pernah muncul |
 | 2026-11-15 | Langkah 0–10 README diverifikasi ulang end-to-end | Semua perintah Docker-first dijalankan berurutan sampai `pytest` (118 lulus) |
 | 2026-11-18 | Expected `_artifact_stem("deepseek-v4.1-flash")` = `injection_deepseek-v4.1-flash` | Commit `cdc29a2` menghapus prefix vendor pada ID model, tetapi expected test masih `injection_deepseek_deepseek-...`; fungsi sudah benar, test yang disesuaikan |
+| 2026-11-18 | Pelabelan memilih **run terdekat** (jarak → irisan → waktu mulai), bukan run paling awal | Label lama salah saat skrip berjalan berdekatan: alert XSS/login menempel ke run SQLi, directory enum menempel ke port scan. Dua test regresi ditambahkan di `tests/test_labeling.py` |
+| 2026-11-18 | Evaluasi final skala penuh dijalankan pada **110 grup test** (sintetis) dengan `deepseek-v4.1-flash`, enrichment on/off, dua kali | Run 1: F1 0.8163 (on) / 0.7556 (off). Run 2: 0.8000 / 0.5263. Arah ablasi konsisten (on lebih baik), besar selisih tidak stabil karena provider cloud tanpa `seed` — dilaporkan sebagai rentang |
+| 2026-11-18 | `execute.sh` + `scripts/build_report_data.py` menjadi jalur utama produksi data laporan | Satu perintah dari data mentah sampai `reports/REPORT_DATA.md`; artefak lama dicadangkan ke `data/backup/<timestamp>/` sebelum reset |
+| 2026-11-18 | Perbandingan model masuk `execute.sh --compare-models` dan `--db` | `model_comparison.csv` kini menyimpan `provider`, `model`, `enrichment` agar dua model/provider bisa dibedakan; hasil diringkas di `REPORT_DATA.md` §4b (hanya run split test + enrichment on). Diuji end-to-end dengan DB terpisah (`--db`) agar artefak final tidak tercemar |
 
 ### Spesifikasi Mesin
 

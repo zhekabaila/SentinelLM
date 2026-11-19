@@ -42,11 +42,12 @@ Struktur wajib dari dosen: **pendahuluan (latar belakang, rumusan masalah, tujua
 > Catatan gaya: jika ingin gaya laporan akademik Bahasa Indonesia formal dengan penomoran subbab dan keterangan Gambar/Tabel, mintalah agent menulis laporan dengan skill `laporan-akademik-id` (jika tersedia di lingkungan Anda).
 
 > **Status data saat ini (penting untuk kejujuran laporan):** evaluasi yang sudah
-> dijalankan memakai dataset **sintetis** (549 alert/160 grup) dan **pilot LLM 7 grup**.
-> Baseline test sudah nyata (B1 F1=0.857, B2 F1=0.767); pilot LLM F1=0.667 pada dev.
-> Jika lab Docker dijalankan, ganti dengan dataset nyata dan jalankan ulang E1–E5
-> sebelum mengutip angka final. Jangan menulis angka dari ingatan — ambil dari
-> `reports/`.
+> dijalankan memakai dataset **sintetis** (549 alert / 160 grup / 110 grup test).
+> Baseline test: B1 F1=0.8571, B2 F1=0.7671, B0 F1=0. LLM `deepseek-v4.1-flash`
+> sudah diuji penuh pada split test (enrichment on & off, dua run):
+> F1 T1 **0.8000–0.8163** (on) dan **0.5263–0.7556** (off). Pilot dev 7 grup
+> (F1 0.6667) hanya untuk penyetelan prompt, **bukan** angka final.
+> Ambil semua angka dari `reports/REPORT_DATA.md`, jangan dari ingatan.
 
 ### Daftar Gambar dan Tabel yang Harus Dihasilkan
 | Item | Sumber |

@@ -1,4 +1,3 @@
-method,split,n,precision,recall,f1,macro_f1,within_one_accuracy,median_latency_ms
-pilot-dev-diverse,dev,7,1.0,0.5,0.6667,0.3143,0.8571,112026.0
-full-test,test,4,1.0,1.0,1.0,1.0,1.0,17539.0
-pilot-dev,dev,3,0.3333,1.0,0.5,0.25,0.3333,14873.0
+method,provider,model,split,enrichment,n,precision,recall,f1,macro_f1,within_one_accuracy,median_latency_ms
+full-test,openai_compat,deepseek-v4.1-flash,test,on,110,0.9091,0.7143,0.8,0.7246,0.9364,14726.0
+full-test-noenrich,openai_compat,deepseek-v4.1-flash,test,off,110,1.0,0.3571,0.5263,0.6681,0.9364,14372.0

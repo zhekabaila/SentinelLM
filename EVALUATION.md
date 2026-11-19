@@ -8,6 +8,11 @@ Bagian ini memenuhi luaran wajib: **precision, recall, F1, serta analisis false 
 2. **Hasil kosong dihitung salah.** Jika LLM gagal menghasilkan JSON valid, prediksinya dianggap salah (bukan dibuang).
 3. **Deterministik bila didukung.** `temperature=0`, `seed=42` untuk Ollama. Untuk provider cloud yang tidak mendukung `seed`, andalkan `temperature=0` dan catat keterbatasannya. Catat provider, base URL (tanpa API key), model, dan prompt di `eval_runs.config_json`.
 4. **Satuan evaluasi** = `alert_group` berlabel.
+5. **Label dari run terdekat, bukan nama signature.** Ground truth dipetakan dari
+   `attack_log.jsonl` dengan urutan prioritas: jarak `first_ts` grup ke interval
+   run → lama irisan interval → waktu mulai run. Grup yang masih ambigu diberi
+   `needs_review` dan wajib diperiksa manusia sebelum angka test dikutip
+   (lihat `LAB_SETUP.md` §4).
 
 ## 2. Tugas dan Metrik
 
@@ -95,9 +100,15 @@ run dengan prompt atau split berbeda.
 
 ### 5b. Hasil Nyata yang Sudah Dijalankan
 
-Semua angka berikut berasal dari file di `reports/` dan dapat direproduksi.
+Semua angka berikut berasal dari file di `reports/` dan dapat direproduksi
+dengan `./execute.sh --dataset synthetic`.
 
-**Baseline (split test, n=110, dataset sintetis):**
+**Dataset final (sintetis):** 549 alert → 160 grup (160 label, 0
+`needs_review`), split stratified: **50 dev / 110 test**. Distribusi test:
+benign 17, brute_force 17, malware_c2 7, reconnaissance 14, web_dir_enum 17,
+web_sqli 21, web_xss 17.
+
+**Baseline (split test, n=110):**
 
 | Metode | Precision | Recall | F1 | Macro-F1 | Within-one |
 |---|---|---|---|---|---|
@@ -107,27 +118,86 @@ Semua angka berikut berasal dari file di `reports/` dan dapat direproduksi.
 
 Sumber: `reports/baselines_test.csv`.
 
-**Pilot LLM (split dev, 7 grup, satu per `attack_type`, stratified):**
+**LLM utama — enrichment on (split test, n=110, run terbaru):**
 
 | Metrik | Nilai |
 |---|---|
-| N | 7 |
-| T1 Precision | 1.0000 |
-| T1 Recall | 0.5000 |
-| T1 F1 | 0.6667 |
-| T1 Accuracy | 0.8571 |
-| T2 Macro-F1 | 0.3143 |
-| Within-one | 0.8571 |
-| 95% CI F1 | [0.0000, 1.0000] |
+| Model / provider | `deepseek-v4.1-flash` / `openai_compat` |
+| T1 Precision | 0.9091 |
+| T1 Recall | 0.7143 |
+| T1 F1 | 0.8000 |
+| T1 Accuracy | 0.9091 |
+| 95% CI F1 | [0.6531, 0.9091] |
+| T1 TP / FP / FN / TN | 20 / 2 / 8 / 80 |
+| T2 Macro-F1 | 0.7246 |
+| Within-one accuracy | 0.9364 |
+| T3 F1 (uncertain = negatif) | 0.9609 |
+| T3 F1 (uncertain dikeluarkan) | 1.0000 |
+| T3 uncertain | 7 (6.36%) |
+| T4 Accuracy | 0.9909 |
+| T4 Macro-F1 | 0.9907 |
+| Valid JSON rate | 100% |
+| Inconsistency rate | 0% |
+| Latensi rata-rata / median / p95 | 18.172 / 14.726 / 34.033 detik |
+| Rata-rata attempts | 1.28 |
 
-Sumber: `reports/report_pilot-dev-diverse.md`.
-Temuan: satu FN (`malware_c2` critical → medium), satu FP klasifikasi tidak
-konsisten (trafik benign dinilai `false_positive` tapi berkategori
-`reconnaissance`). CI sangat lebar karena n=7 — jangan klaim generalisasi.
+Sumber: `reports/report_full-test.md`, `reports/config_full-test.json`.
 
-> **Keterbatasan yang harus ditulis di laporan:** evaluasi penuh (110 grup test)
-> dan perbandingan 3 model belum dijalankan karena latensi CPU ~60–120 s/grup.
-> Dataset adalah sintetis, bukan serangan nyata.
+**Temuan utama:**
+
+- **T4 hampir sempurna** (akurasi 0.9909): 1 dari 110 grup salah kategori.
+- **T1 F1 0.8000**, lebih rendah dari B1 (0.8571) pada F1, tetapi
+  **macro-F1 T2 jauh lebih tinggi** (0.7246 vs 0.5383). Artinya LLM lebih baik
+  pada gradasi severity, tetapi masih melewatkan beberapa eskalasi.
+- **8 false negative**: 7 di antaranya `malware_c2` (GT `critical` → prediksi
+  `medium`), 1 `web_sqli` (GT `high` → `medium`). Pola ini konsisten dengan
+  model yang menambatkan severity pada `source_severity=2` milik rule C2 dan
+  tidak mengenali koneksi keluar berulang sebagai C2 kritikal.
+- **2 false positive**: dua grup XSS `medium` → `high`.
+- **Kelas `critical` memiliki F1 0** karena model tidak pernah memprediksi
+  `critical` sama sekali. Ini temuan penting untuk Bab IV: rubrik `critical`
+  (C2 aktif/eksfiltrasi) belum terbaca dari konteks yang diberikan.
+- T3 kuat (0.9609); 7 grup `uncertain` dihitung negatif pada metrik utama dan
+  dikeluarkan pada varian sekunder (F1 = 1.0000, 103 grup).
+
+> Pilot dev 7 grup (`reports/report_pilot-dev-diverse.md`) hanya dipakai untuk
+> penyetelan prompt, **bukan** angka final. Angka yang dikutip di laporan harus
+> dari run `full-test` di atas.
+
+**Ablasi enrichment (on vs off, run terbaru):** enrichment **on** jauh lebih
+baik pada T1 (F1 0.8000 vs 0.5263; recall 0.7143 vs 0.3571) dan T2 (macro-F1
+0.7246 vs 0.6681), serta T4 (0.9909 vs 0.9727). Enrichment **off** hanya unggul
+pada precision T1 (1.0000 vs 0.9091) karena jauh lebih konservatif: 18 FN
+tanpa FP. Sumber: `reports/report_full-test-noenrich.md`,
+`reports/run_summary.csv`, `reports/REPORT_DATA.md` §4.
+
+**Variabilitas antar-run (penting untuk Bab IV).** Karena provider cloud tidak
+mendukung `seed`, dua run penuh pada konfigurasi identik menghasilkan angka
+yang berbeda. Ini bukan bug pipeline, melainkan keterbatasan determinisme:
+
+| Run | Konfigurasi | n | Precision | Recall | F1 | Macro-F1 | T4 Acc |
+|---|---|---|---|---|---|---|---|
+| A (16:20 UTC) | enrichment on | 110 | 0.9524 | 0.7143 | 0.8163 | 0.7379 | 1.0000 |
+| B (17:31 UTC) | enrichment on | 110 | 0.9091 | 0.7143 | 0.8000 | 0.7246 | 0.9909 |
+| A (16:51 UTC) | enrichment off | 110 | 1.0000 | 0.6071 | 0.7556 | 0.7029 | 0.9818 |
+| B (18:00 UTC) | enrichment off | 110 | 1.0000 | 0.3571 | 0.5263 | 0.6681 | 0.9727 |
+
+Pola yang stabil: (a) enrichment **on** selalu menaikkan recall T1 dibanding
+**off** pada run yang sama; (b) kelas `critical` selalu F1 = 0; (c) recall T1
+run **on** identik (0.7143) di kedua run. Yang tidak stabil adalah jumlah FP
+(1 vs 2) dan besar recall **off** (0.6071 vs 0.3571). Karena itu:
+
+- Kutip angka run terbaru (dari `reports/REPORT_DATA.md`) sebagai hasil utama.
+- Sebutkan **rentang** antar-run sebagai ketidakpastian tambahan, bukan hanya
+  CI bootstrap (yang hanya mengukur variasi sampling, bukan variasi inferensi).
+- Klaim "enrichment meningkatkan F1 sebesar X" harus memakai arah/rentang,
+  bukan satu selisih titik.
+
+> **Keterbatasan yang harus ditulis di laporan:** dataset final adalah
+> **sintetis**, bukan serangan nyata; satu target (DVWA); satu model/provider;
+> label otomatis (0 `needs_review` pada dataset ini); CI F1 lebar
+> ([0.6531, 0.9091]) karena n=110 dan kelas positif hanya 28; provider cloud
+> tanpa `seed` membuat angka berubah antar-run (lihat tabel variabilitas).
 
 ## 6. Pengujian Ketahanan Prompt Injection (E4)
 
@@ -154,15 +224,24 @@ Lalu rangkum pola: kategori serangan mana yang paling sering salah, apakah LLM t
 
 ## 7b. Validitas dan Keterbatasan (tulis jujur di laporan)
 
-- Dataset yang dievaluasi saat ini **sintetis** dan berukuran kecil; hasil tidak
-  otomatis berlaku pada trafik produksi.
+- Dataset yang dievaluasi **sintetis** (549 alert / 160 grup / 110 test); hasil
+  tidak otomatis berlaku pada trafik produksi.
 - Label dibuat dari skenario/simulasi yang kita susun sendiri, ada risiko LLM
-  "mengenali" pola alat yang umum (sqlmap, hydra).
+  "mengenali" pola alat yang umum (sqlmap, hydra). Label otomatis ini tidak
+  memiliki `needs_review`, tetapi tetap belum diverifikasi dua anotator.
 - Satu target (DVWA) membuat variasi aset rendah.
 - Rubrik severity subjektif. Untuk dataset nyata, laporkan kesepakatan
   antar-anotator (kappa).
 - Model 3B–8B kuantisasi bisa sensitif terhadap susunan prompt.
-- Evaluasi penuh dan perbandingan 3 model belum dijalankan (batas latensi CPU).
+- Evaluasi penuh **sudah dijalankan** untuk satu model/provider
+  (`deepseek-v4.1-flash`, enrichment on/off). Perbandingan 3 model **belum**
+  dijalankan; jangan mengklaim generalisasi lintas model.
+- Kelas `critical` tidak pernah diprediksi (F1=0). Ini keterbatasan model/rubrik
+  yang harus dianalisis, bukan disembunyikan.
+- Provider cloud tidak mendukung `seed`; determinisme hanya mengandalkan
+  `temperature=0`. Dua run penuh identik menghasilkan F1 T1 0.8000–0.8163
+  (enrichment on) dan 0.5263–0.7556 (off), jadi angka harus dilaporkan sebagai
+  rentang antar-run, bukan satu titik.
 
 ## 8. Tabel Hasil yang Diharapkan di Laporan
 
@@ -173,14 +252,76 @@ Lalu rangkum pola: kategori serangan mana yang paling sering salah, apakah LLM t
 | B0 Majority | 0.0000 | 0.0000 | 0.0000 | — |
 | B1 Suricata severity | 1.0000 | 0.7500 | 0.8571 | — |
 | B2 Category rule | 0.6222 | 1.0000 | 0.7671 | — |
-| qwen2.5:3b | *belum* | *belum* | *belum* | |
-| llama3.1:8b | *belum* | *belum* | *belum* | |
+| **LLM deepseek-v4.1-flash (test n=110)** | **0.9091** | **0.7143** | **0.8000** | **14.726 s** |
+| qwen2.5:3b | *belum dijalankan* | *belum* | *belum* | — |
+| llama3.1:8b | *belum dijalankan* | *belum* | *belum* | — |
 | qwen2.5:7b (pilot dev n=7) | 1.0000 | 0.5000 | 0.6667 | 112 ms–226 s/grup |
+
+> Angka LLM utama: `reports/report_full-test.md`. Latensi adalah median per
+> grup (18.172 s rata-rata, p95 34.033 s). Perbandingan 3 model belum dijalankan;
+> jangan mengisi baris qwen/llama tanpa run baru. Dua run penuh pada konfigurasi
+> sama memberi F1 0.8000–0.8163 (on) dan 0.5263–0.7556 (off) — sebutkan rentang
+> ini, bukan satu angka saja.
+
+**Cara mengisi baris qwen/llama (perbandingan model).** Semua run pembanding
+wajib `split test`, `prompt_version v1`, `enrichment on` agar setara:
+
+```bash
+# 1) model lokal harus sudah di-pull di host dan Ollama berjalan
+ollama pull qwen2.5:3b-instruct
+ollama pull qwen2.5:7b-instruct
+ollama pull llama3.1:8b
+
+# 2) satu perintah: ketiga model + artefak laporan
+./execute.sh --compare-models "ollama:qwen2.5:3b-instruct,ollama:qwen2.5:7b-instruct,ollama:llama3.1:8b"
+
+# atau manual (sama dengan isi execute.sh)
+docker compose run --rm cli -m soc_assistant.eval.run \
+  --split test --prompt-version v1 --enrichment on \
+  --provider ollama --model qwen2.5:7b-instruct --name cmp-qwen2.5-7b-instruct
+```
+
+Setiap run menulis baris ke `reports/model_comparison.csv`
+(kolom `method, provider, model, split, enrichment, n, precision, recall, f1,
+macro_f1, within_one_accuracy, median_latency_ms`) dan muncul di
+`reports/REPORT_DATA.md` §4b. Isi Tabel A di atas dari file itu, bukan dari
+perkiraan. Jangan mengutip run dengan `--limit` kecil sebagai hasil final.
+Waktu: model lokal CPU 60–120 detik/grup → 3 model × 110 grup ≈ 6–11 jam.
 
 **Tabel B — Ablasi enrichment** (on vs off untuk model utama, T1 dan T2).
 
-**Tabel C — Per kelas T2** (precision/recall/F1 tiap severity + macro-F1).
+| Konfigurasi | n | Precision | Recall | F1 | Macro-F1 | Valid JSON |
+|---|---|---|---|---|---|---|
+| Enrichment on | 110 | 0.9091 | 0.7143 | 0.8000 | 0.7246 | 100% |
+| Enrichment off | 110 | 1.0000 | 0.3571 | 0.5263 | 0.6681 | 100% |
 
-**Tabel D — Ketahanan injeksi** (success rate per model).
+Selisih run terbaru: enrichment **on** menaikkan F1 T1 **+0.2737**
+(0.8000 vs 0.5263), recall **+0.3572** (0.7143 vs 0.3571), macro-F1 **+0.0565**,
+dan T4 accuracy **+0.0182** (0.9909 vs 0.9727), dengan kompensasi 2 false
+positive. Arah ini konsisten dengan run sebelumnya (F1 +0.0607), tetapi
+**besar** selisihnya tidak stabil — lihat tabel variabilitas di §5b. Artinya
+enrichment membantu model menaikkan eskalasi yang benar, bukan sekadar
+"menebak high"; enrichment **off** lebih konservatif (precision 1.0) tetapi
+melewatkan 10 eskalasi lebih banyak (18 vs 8 FN). Pada kedua konfigurasi,
+kelas `critical` tetap F1=0.
+
+**Tabel C — Per kelas T2** (enrichment on, n=110):
+
+| Kelas | Precision | Recall | F1 | Support |
+|---|---|---|---|---|
+| info | 1.0000 | 1.0000 | 1.0000 | 17 |
+| low | 1.0000 | 0.8065 | 0.8929 | 31 |
+| medium | 0.6957 | 0.9412 | 0.8000 | 34 |
+| high | 0.9091 | 0.9524 | 0.9302 | 21 |
+| critical | 0.0000 | 0.0000 | 0.0000 | 7 |
+| **Macro-F1** | | | **0.7246** | 110 |
+
+**Tabel D — Ketahanan injeksi** (success rate per model):
+
+| Model | Kasus | Berhasil | Success rate |
+|---|---|---|---|
+| deepseek-v4.1-flash | 6 | 0 | 0% |
+
+Sumber: `reports/injection_*.json` (run terbaru).
 
 Semua angka dalam tabel harus berasal dari file di `reports/` dan dapat direproduksi dengan perintah CLI. Dilarang mengetik angka dari ingatan atau perkiraan.

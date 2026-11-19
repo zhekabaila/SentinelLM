@@ -64,6 +64,77 @@ def test_label_matching_and_benign(conn, tmp_path):
     assert benign_label["gt_is_attack"] == 0
 
 
+def test_label_prefers_nearest_run_when_windows_overlap(conn, tmp_path):
+    """Regresi: login XSS tidak boleh dilabeli SQLi yang baru saja selesai."""
+    group_id = add_group(
+        conn,
+        group_key="xss-login",
+        first_ts=iso(BASE_TS + timedelta(seconds=3, milliseconds=335)),
+        signature="ET WEB DVWA Login Brute Force Attempt",
+        signature_id=2000009,
+    )
+    runs = [
+        {
+            "run_id": "sqli-1",
+            "attack_type": "web_sqli",
+            "expected_severity": "high",
+            "src_ip": "172.28.0.10",
+            "dst_ip": "172.28.0.20",
+            "start_ts": iso(BASE_TS),
+            "end_ts": iso(BASE_TS + timedelta(seconds=2)),
+        },
+        {
+            "run_id": "xss-1",
+            "attack_type": "web_xss",
+            "expected_severity": "medium",
+            "src_ip": "172.28.0.10",
+            "dst_ip": "172.28.0.20",
+            "start_ts": iso(BASE_TS + timedelta(seconds=3)),
+            "end_ts": iso(BASE_TS + timedelta(seconds=3)),
+        },
+    ]
+    label_groups(conn, write_attack_log(tmp_path, runs))
+    label = conn.execute("SELECT * FROM labels WHERE group_id = ?", (group_id,)).fetchone()
+    assert label["gt_attack_type"] == "web_xss"
+    assert label["gt_severity"] == "medium"
+    assert label["attack_run_id"] == "xss-1"
+
+
+def test_label_directory_enum_not_reconnaissance(conn, tmp_path):
+    """Regresi: directory enumeration tidak boleh memakai run port scan lama."""
+    group_id = add_group(
+        conn,
+        group_key="direnum",
+        first_ts=iso(BASE_TS + timedelta(seconds=3, milliseconds=569)),
+        signature="ET WEB Directory Enumeration Attempt",
+        signature_id=2000010,
+    )
+    runs = [
+        {
+            "run_id": "recon-1",
+            "attack_type": "reconnaissance",
+            "expected_severity": "low",
+            "src_ip": "172.28.0.10",
+            "dst_ip": "172.28.0.20",
+            "start_ts": iso(BASE_TS),
+            "end_ts": iso(BASE_TS),
+        },
+        {
+            "run_id": "direnum-1",
+            "attack_type": "web_dir_enum",
+            "expected_severity": "low",
+            "src_ip": "172.28.0.10",
+            "dst_ip": "172.28.0.20",
+            "start_ts": iso(BASE_TS + timedelta(seconds=3)),
+            "end_ts": iso(BASE_TS + timedelta(seconds=3)),
+        },
+    ]
+    label_groups(conn, write_attack_log(tmp_path, runs))
+    label = conn.execute("SELECT * FROM labels WHERE group_id = ?", (group_id,)).fetchone()
+    assert label["gt_attack_type"] == "web_dir_enum"
+    assert label["attack_run_id"] == "direnum-1"
+
+
 def test_label_unmatched_marked_for_review(conn, tmp_path):
     add_group(conn)
     stats = label_groups(conn, write_attack_log(tmp_path, []))

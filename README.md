@@ -11,12 +11,30 @@ OpenAI-compatible (mis. `ai.databyte.co.id`). API key hanya disimpan di `.env`.
 > Dokumen ini adalah **runbook berurutan**. Ikuti dari Langkah 0 sampai selesai.
 > Setiap perintah bisa langsung di-copy-paste dari root repo.
 >
+> **Hasil run terakhir selalu ada di `reports/REPORT_DATA.md`.** Angka di
+> dokumen itu yang dipakai untuk laporan. Provider cloud tidak mendukung `seed`,
+> jadi run ulang dapat menghasilkan perbedaan — pada dua run penuh, T1 F1
+> enrichment **on** 0.8000–0.8163 dan **off** 0.5263–0.7556. Jangan menyalin
+> angka dari README ini; laporkan rentang antar-run bersama CI.
+>
 > **Semua perintah di README ini memakai Docker Compose.** Tidak perlu install
 > Python, virtualenv, atau paket apa pun di host — image `soc-assistant:local`
 > sudah memuat FastAPI, Streamlit, CLI, dan dependensi evaluasi.
 > Lab + API + dashboard dinyalakan dengan satu perintah
 > `docker compose up -d --build` (Langkah 2), dan perintah CLI dijalankan lewat
 > `docker compose run --rm cli ...`.
+
+---
+
+## Dua Cara Menjalankan
+
+| Cara | Cocok untuk | Perintah |
+|---|---|---|
+| **Otomatis** | Ingin semua data laporan siap tanpa mengetik banyak perintah | `./execute.sh` |
+| **Manual** | Ingin memahami/mengubah tiap tahap | Ikuti Langkah 0–10 di bawah |
+
+Keduanya menghasilkan file yang sama di `reports/`. `execute.sh` hanyalah
+pembungkus perintah-perintah manual; tidak ada logika tersembunyi.
 
 ---
 
@@ -29,12 +47,145 @@ OpenAI-compatible (mis. `ai.databyte.co.id`). API key hanya disimpan di `.env`.
 | 2 | Nyalakan seluruh stack: lab + API + dashboard (satu `docker compose up`) |
 | 3 | Jalankan skenario serangan **berurutan** |
 | 4 | Bangun dataset: ingest → grouping → label → split |
+| 4b | Verifikasi label otomatis (wajib setelah perubahan logika labeling) |
 | 5 | Jalankan baseline (tanpa LLM) |
-| 6 | Jalankan triase & evaluasi LLM |
+| 6 | Jalankan triase & evaluasi LLM (enrichment on/off + injection) |
+| 6.4 | Perbandingan 3 model (opsional, `--compare-models`) |
+| 6.7 | Susun paket data laporan (`reports/REPORT_DATA.md`) |
 | 7 | Backend API (sudah otomatis di Docker) |
 | 8 | Dashboard (sudah otomatis di Docker) |
 | 9 | Jalankan test |
 | 10 | Matikan seluruh stack |
+
+---
+
+## Jalur Cepat — Satu Perintah (`execute.sh`)
+
+`execute.sh` menjalankan **semua** tahap data dari awal sampai akhir:
+cadangkan data lama → reset DB → siapkan data → pipeline → verifikasi isi DB →
+baseline → evaluasi LLM enrichment on → evaluasi enrichment off → uji prompt
+injection → pytest → paket data laporan.
+
+```bash
+# Dataset sintetis (default) — evaluasi penuh 110 grup test
+./execute.sh
+
+# Lebih cepat: 20 grup test per run (berguna saat mencoba konfigurasi)
+./execute.sh --limit 20
+
+# Data lab nyata yang sudah direkam di data/raw/eve.json
+./execute.sh --dataset lab
+
+# Rekam ulang lab otomatis (stack harus bisa dinyalakan), 5 siklus serangan
+./execute.sh --dataset lab --collect-lab --rounds 5
+
+# Sekalian bandingkan 3 model lokal (lihat Langkah 6.4)
+./execute.sh --limit 20 --compare-models "ollama:qwen2.5:3b-instruct,ollama:qwen2.5:7b-instruct,ollama:llama3.1:8b"
+```
+
+> **Perkiraan waktu.** Dengan provider cloud (`deepseek-v4.1-flash`, ~15–20
+> detik/grup), evaluasi penuh 110 grup test × 2 konfigurasi ≈ **60–75 menit**.
+> Gunakan `--limit 20` bila hanya ingin memvalidasi alur. Semua progres masuk
+> ke `reports/execute_<timestamp>.log`.
+
+### Opsi `execute.sh`
+
+| Opsi | Arti |
+|---|---|
+| `--dataset synthetic\|lab` | Sumber data. `synthetic` membuat ulang dataset sintetis; `lab` memakai capture lab yang sudah ada. |
+| `--collect-lab` | (Khusus `lab`) nyalakan stack dan jalankan skenario serangan otomatis sebelum pipeline. |
+| `--rounds N` | Jumlah siklus serangan untuk `--collect-lab` (default 10). |
+| `--limit N` | Batasi grup test per run evaluasi (0 = semua). |
+| `--provider NAME` | `ollama` atau `openai_compat`; default dari `.env`. |
+| `--model NAME` | Override model; default dari `.env`. |
+| `--main-run NAME` | Nama run utama (default `full-test`). |
+| `--noenrich-run NAME` | Nama run ablasi (default `full-test-noenrich`). |
+| `--compare-models LIST` | Evaluasi tambahan untuk perbandingan model, format `provider:model,...`. Hasil: run `cmp-<model>` + `model_comparison.csv` + §4b `REPORT_DATA.md`. |
+| `--db PATH` | Pakai database lain (default `data/soc.db`). Berguna untuk pilot tanpa mengganggu data utama. |
+| `--skip-build` | Lewati `docker compose build`. |
+| `--skip-backup` | Jangan cadangkan data lama. |
+| `--skip-reset` | Lanjutkan DB yang ada (tidak menghapus `data/soc.db`, tidak menulis ulang dataset). Pipeline tetap dijalankan ulang, jadi `data/raw/attack_log.jsonl` **harus** cocok dengan DB. |
+| `--skip-baseline` | Lewati baseline B0/B1/B2. |
+| `--skip-enrich-off` | Lewati evaluasi ablasi enrichment. |
+| `--skip-injection` | Lewati uji prompt injection. |
+| `--skip-tests` | Lewati `pytest`. |
+| `--skip-eval` | Hanya siapkan data + baseline (tanpa panggilan LLM). |
+
+### Yang dilakukan `execute.sh` terhadap data lama
+
+1. Menyalin `data/soc.db`, `data/raw/*`, dan `data/samples/*` ke
+   `data/backup/<timestamp>/` **sebelum** menghapus apa pun.
+2. Menghapus database lama (kecuali `--skip-reset`).
+3. Pada mode `synthetic`, menjalankan `generate_synthetic_data.py` yang
+   **menimpa** `data/raw/attack_log.jsonl` dan `data/samples/*` — karena itu
+   backup langkah 1 wajib.
+4. Pada mode `lab` tanpa `--collect-lab`, capture yang ada dipakai apa adanya.
+
+> Jangan jalankan `--dataset synthetic` jika Anda belum mencadangkan log lab
+> asli. Backup otomatis sudah menanganinya, tetapi tetap periksa
+> `data/backup/<timestamp>/`.
+
+> **Mode `--dataset lab` butuh pasangan data yang cocok.** `data/raw/eve.json`
+> dan `data/raw/attack_log.jsonl` harus berasal dari sesi lab yang sama. Jika
+> terakhir menjalankan mode sintetis, `attack_log.jsonl` berisi run sintetis
+> (timestamp 2026-11-20) sehingga tidak akan cocok dengan `eve.json` lab.
+> Pulihkan dari `data/backup/`, atau rekam ulang dengan
+> `--collect-lab`. Setelah pipeline, cek `needs_review`/`unmatched` di
+> `reports/labels_review.csv`; jika hampir semua grup `unmatched`, datanya tidak
+> berpasangan.
+>
+> Hal yang sama berlaku untuk `--skip-reset`: pipeline melabeli ulang memakai
+> `data/raw/attack_log.jsonl` yang ada. Jalankan `--skip-reset` hanya bila log
+> tersebut memang log yang membangun DB saat ini. `execute.sh` akan berhenti
+> dengan pesan jelas bila semua label jadi `needs_review`.
+
+---
+
+## Peta Output ke Bab Laporan
+
+Semua angka di laporan **wajib** diambil dari file berikut, bukan dari ingatan
+atau perkiraan. `reports/REPORT_DATA.md` merangkum semuanya dalam satu dokumen
+dan menautkan file pendukungnya.
+
+| Bab / Bagian laporan | File sumber | Isi yang bisa dikutip |
+|---|---|---|
+| **Bab I — Pendahuluan** | `ARCHITECTURE.md`, `LAB_SETUP.md` | Konteks, tujuan, batasan |
+| **Bab II — Metode: dataset** | `reports/dataset_distribution.csv`, `reports/labels_review.csv` | Jumlah alert/grup, distribusi attack type & severity, audit label per grup |
+| **Bab II — Metode: labeling** | `reports/labels_review.csv` | `attack_run_id`, `label_source`, `notes` (termasuk `needs_review`) |
+| **Bab II — Metode: konfigurasi LLM** | `reports/config_full-test.json` | Provider, model, prompt version, temperature, enrichment |
+| **Bab III — Hasil T1/T2/T3/T4** | `reports/report_full-test.md` | Precision/recall/F1, CI, macro-F1, within-one, confusion matrix |
+| **Bab III — Confusion matrix** | `reports/confusion_full-test.png` | Gambar siap tempel |
+| **Bab III — Baseline** | `reports/baselines_test.csv` | B0/B1/B2 sebagai pembanding |
+| **Bab III — Ablasi enrichment** | `reports/report_full-test-noenrich.md`, `reports/run_summary.csv` | Perbandingan enrichment on vs off |
+| **Bab III — Perbandingan model** | `reports/model_comparison.csv`, `reports/REPORT_DATA.md` §4b | Provider, model, P/R/F1, macro-F1, latensi per model |
+| **Bab IV — Analisis FP/FN** | `reports/errors_full-test.csv` | Daftar kasus + `reasoning` LLM untuk analisis akar masalah |
+| **Bab IV — Prompt injection** | `reports/injection_*.json`, `reports/injection_*.csv` | Success rate dan detail per kasus |
+| **Bab IV — Validitas/keterbatasan** | `reports/REPORT_DATA.md` §9 | Daftar batasan yang harus ditulis jujur |
+| **Lampiran — reproduksi** | `reports/execute_*.log`, README ini | Perintah dan log lengkap |
+
+### File yang dihasilkan
+
+| File | Dibuat oleh | Isi |
+|---|---|---|
+| `reports/REPORT_DATA.md` | `scripts/build_report_data.py` | **Mulai dari sini.** Ringkasan semua metrik + tabel + status file |
+| `reports/report_full-test.md` | `eval.run` | T1–T4 run utama (enrichment on) |
+| `reports/report_full-test-noenrich.md` | `eval.run` | T1–T4 ablasi enrichment off |
+| `reports/errors_full-test.csv` | `eval.run` | FP/FN T1 + reasoning untuk analisis kualitatif |
+| `reports/severity_mismatches_full-test.csv` | `build_report_data.py` | Semua kesalahan severity (T2), walau bukan FP/FN T1 |
+| `reports/category_mismatches_full-test.csv` | `build_report_data.py` | Semua kesalahan kategori serangan (T4) |
+| `reports/verdict_mismatches_full-test.csv` | `build_report_data.py` | Semua kesalahan verdict (T3) |
+| `reports/confusion_full-test.png` | `eval.run` | Confusion matrix severity |
+| `reports/config_full-test.json` | `eval.run` | Metadata provider/model/prompt |
+| `reports/baselines_test.csv` | `eval.baselines` | B0/B1/B2 |
+| `reports/injection_<model>.json/.csv` | `eval.injection` | Hasil uji prompt injection |
+| `reports/labels_review.csv` | `build_report_data.py` | Semua grup + label + catatan review |
+| `reports/dataset_distribution.csv` | `build_report_data.py` | Distribusi dataset per split |
+| `reports/run_summary.csv` | `build_report_data.py` | Ringkasan semua run dalam satu tabel |
+| `reports/metrics_runs.csv` | `eval.report` | Akumulasi metrik semua run |
+| `reports/model_comparison.csv` | `eval.report` | Perbandingan model (bila ada >1 run) |
+
+> `REPORT_DATA.md` **bukan** laporan jadi. Ia hanya menyatukan angka dan tabel
+> agar Bab I–IV bisa ditulis manusia tanpa mencari-cari file.
 
 ---
 
@@ -380,6 +531,67 @@ docker compose run --rm cli -m soc_assistant.cli status
 
 ---
 
+## Langkah 4b — Verifikasi Label Otomatis (Wajib)
+
+Pelabelan mencocokkan setiap grup alert ke **run serangan terdekat** di
+`attack_log.jsonl`. Logika ini sengaja tidak memakai "run pertama yang masuk
+jendela waktu", karena skrip serangan yang dijalankan berdekatan (mis. SQLi lalu
+XSS) bisa membuat alert XSS salah menempel ke run SQLi.
+
+Aturan pencocokan (lihat `src/soc_assistant/labeling.py`):
+
+1. Hanya run dengan `src_ip`/`dst_ip` sama yang dipertimbangkan.
+2. Kandidat harus berada di jendela `[start − 2s, end + 5s]` dari `first_ts` grup.
+3. Kandidat diurutkan berdasarkan: **jarak ke interval run** → **lama irisan
+   interval** → **waktu mulai**.
+4. Jika masih ada >1 run yang cocok, label diberi catatan
+   `needs_review: ... dipilih run terdekat <run_id>`.
+
+Cek hasilnya:
+
+```bash
+docker compose run --rm cli -m soc_assistant.cli status
+
+docker compose run --rm cli -c "
+import sqlite3
+c = sqlite3.connect('data/soc.db'); c.row_factory = sqlite3.Row
+for r in c.execute('''
+    SELECT l.group_id, g.signature, l.gt_attack_type, l.gt_severity,
+           l.attack_run_id, l.split, l.notes
+    FROM labels l JOIN alert_groups g ON g.id = l.group_id
+    ORDER BY l.group_id
+'''):
+    print(dict(r))
+"
+```
+
+Yang harus benar:
+
+| Signature alert | Label yang benar |
+|---|---|
+| `ET SCAN Potential TCP Port Scan` | `reconnaissance` / `low` |
+| `ET WEB Directory Enumeration Attempt` | `web_dir_enum` / `low` |
+| `ET INFO Potential SQL Injection Attack ...` | `web_sqli` / `high` |
+| `ET INFO Potential XSS Attack Attempt` | `web_xss` / `medium` |
+| `ET WEB DVWA Login Brute Force Attempt` | Ikuti **run terdekat**: bisa `brute_force` (hydra) atau `web_xss` bila alert login berasal dari skrip XSS yang berjalan tepat sebelumnya |
+| `ET MALWARE Possible C2 Beacon Observed` | `malware_c2` / `critical` |
+| `ET INFO Observed Normal HTTP Request` | `benign` / `info` |
+
+> **Penting:** signature saja tidak menentukan label. Contoh nyata pada data
+> lab: grup dengan signature *Login Brute Force* berisi request `POST
+> /login.php` dari skrip XSS pada 15:09:03, sementara run hydra baru mulai
+> 15:09:06. Label yang benar adalah `web_xss` karena aktivitasnya milik run XSS.
+> Inilah alasan pencocokan memakai run terdekat, bukan nama signature.
+
+Untuk audit lengkap (termasuk `needs_review`), buka `reports/labels_review.csv`
+yang dibuat pada Langkah 6.7. Grup dengan `notes` mengandung `needs_review`
+**wajib** diperiksa manusia sebelum angka test dikutip.
+
+Untuk dataset sintetis yang baru dibuat, hasil yang diharapkan:
+`160 grup`, `160 label`, `0 needs_review`, `0 unmatched`.
+
+---
+
 ## Langkah 5 — Baseline (Tanpa LLM)
 
 ```bash
@@ -417,9 +629,11 @@ docker compose run --rm cli -m soc_assistant.eval.run \
 
 ### 6.2 Evaluasi penuh pada split test
 
-Jalankan setelah prompt final:
+Jalankan setelah prompt final. **Dua konfigurasi** dijalankan agar Bab III punya
+ablasi enrichment:
 
 ```bash
+# (1) Run utama: enrichment ON
 docker compose run --rm cli -m soc_assistant.eval.run \
   --split test \
   --provider openai_compat \
@@ -427,11 +641,25 @@ docker compose run --rm cli -m soc_assistant.eval.run \
   --prompt-version v1 \
   --enrichment on \
   --name full-test
+
+# (2) Ablasi: enrichment OFF (split, model, prompt sama)
+docker compose run --rm cli -m soc_assistant.eval.run \
+  --split test \
+  --provider openai_compat \
+  --model deepseek-v4.1-flash \
+  --prompt-version v1 \
+  --enrichment off \
+  --name full-test-noenrich
 ```
 
 Ganti `--provider ollama --model qwen2.5:7b-instruct` bila memakai model lokal.
 Satu run hanya boleh memakai satu provider; bandingkan provider sebagai run
 terpisah dengan split/prompt yang sama.
+
+> **Perkiraan waktu:** 110 grup test × 2 run × ~15–20 detik ≈ 60–75 menit
+> dengan provider cloud. Untuk uji cepat, tambahkan `--limit 20` pada kedua
+> perintah (sampel stratified per `attack_type`). Jangan mengutip angka
+> `--limit` kecil sebagai hasil final.
 
 ### 6.3 Evaluasi ulang run yang sudah ada (tanpa inferensi baru)
 
@@ -453,7 +681,70 @@ Artefak di `reports/`:
 | `metrics_runs.csv` | Akumulasi metrik semua run |
 | `model_comparison.csv` | Perbandingan antar model |
 
-### 6.4 Uji ketahanan prompt injection
+### 6.4 Perbandingan 3 Model (opsional, untuk Bab III)
+
+Perbandingan model hanya sah bila `split`, `prompt_version`, dan `enrichment`
+sama. Karena itu semua run pembanding memakai **split test, prompt v1,
+enrichment on**, dan hanya nama model/provider yang berbeda.
+
+**Prasyarat (bila memakai model lokal):**
+
+```bash
+# Ollama harus berjalan di HOST (bukan di kontainer), dan model sudah di-pull.
+ollama list
+ollama pull qwen2.5:3b-instruct
+ollama pull qwen2.5:7b-instruct
+ollama pull llama3.1:8b
+
+# Pastikan container bisa menjangkau Ollama di host.
+grep OLLAMA_URL .env      # harus http://host.docker.internal:11434
+```
+
+**Cara 1 — satu perintah (`execute.sh`):**
+
+```bash
+# Bandingkan 3 model lokal. --limit 0 (default) = seluruh 110 grup test.
+./execute.sh --limit 20 --compare-models "ollama:qwen2.5:3b-instruct,ollama:qwen2.5:7b-instruct,ollama:llama3.1:8b"
+```
+
+- Setiap entri menghasilkan run `cmp-<model>` (mis. `cmp-qwen2.5-7b-instruct`).
+- Hasil masuk `reports/model_comparison.csv` dan §4b `reports/REPORT_DATA.md`.
+- `--compare-models` juga bisa mencampur provider, mis.
+  `"openai_compat:deepseek-v4.1-flash,ollama:qwen2.5:7b-instruct"`.
+
+**Cara 2 — manual (sama persis dengan yang dilakukan `execute.sh`):**
+
+```bash
+for spec in "qwen2.5:3b-instruct" "qwen2.5:7b-instruct" "llama3.1:8b"; do
+  slug="$(printf '%s' "$spec" | tr ':/' '--')"
+  docker compose run --rm cli -m soc_assistant.eval.run \
+    --split test --prompt-version v1 --enrichment on \
+    --provider ollama --model "$spec" --name "cmp-$slug"
+done
+
+docker compose run --rm cli scripts/build_report_data.py \
+  --dataset synthetic --main-run full-test --noenrich-run full-test-noenrich
+```
+
+**Waktu & biaya.** Model lokal di CPU bisa 60–120 detik/grup; 3 model × 110
+grup ≈ **6–11 jam**. Untuk uji cepat pakai `--limit 20` (≈ 1–2 jam) dan
+**jangan** mengutip angka `--limit` kecil sebagai hasil final. Provider cloud
+jauh lebih cepat (~15–20 detik/grup).
+
+**Tanpa mengganggu database utama.** Pakai `--db` agar pilot tidak menimpa
+`data/soc.db`:
+
+```bash
+./execute.sh --db data/_pilot.db --limit 10 \
+  --compare-models "ollama:qwen2.5:3b-instruct"
+```
+
+> Perhatian: `build_report_data.py` memangkas `metrics_runs.csv` dan
+> `model_comparison.csv` agar hanya memuat run yang ada di database yang dipakai.
+> Bila memakai `--db` terpisah, jalankan langkah 6.7 dengan `--db` yang sama,
+> atau artefak run utama akan hilang dari CSV.
+
+### 6.5 Uji ketahanan prompt injection
 
 ```bash
 docker compose run --rm cli -m soc_assistant.eval.injection
@@ -471,11 +762,50 @@ dua kali (dasar + tersisipi). Hasil ditulis ke `reports/injection_*.json` dan
 > apakah ada retry. Dengan provider cloud jauh lebih cepat. Progres dicetak per
 > kasus (`[1/6] ...`). Jalankan di terminal terpisah dan biarkan sampai selesai.
 
-### 6.5 Smoke test satu alert
+### 6.6 Smoke test satu alert
 
 ```bash
 docker compose run --rm cli scripts/smoke_test.py
 ```
+
+### 6.7 Susun paket data laporan
+
+Setelah semua evaluasi selesai, satukan angka menjadi satu dokumen:
+
+```bash
+docker compose run --rm cli scripts/build_report_data.py \
+  --dataset synthetic \
+  --main-run full-test \
+  --noenrich-run full-test-noenrich
+```
+
+Gunakan `--dataset lab` bila memakai data lab nyata. Hasil:
+
+- `reports/REPORT_DATA.md` — ringkasan semua metrik + daftar file + batasan
+- `reports/labels_review.csv` — audit label semua grup
+- `reports/dataset_distribution.csv` — distribusi dataset
+- `reports/run_summary.csv` — ringkasan run on/off dalam satu tabel
+
+Perintah ini **tidak** menulis narasi laporan; ia hanya menyiapkan data.
+
+Cara membaca `reports/REPORT_DATA.md`:
+
+| Bagian | Isi | Dipakai untuk |
+|---|---|---|
+| §1 Ringkasan eksekutif | LLM on/off + baseline dalam satu tabel | Tabel perbandingan Bab III |
+| §2 Dataset | Jumlah alert/grup/label + distribusi | Bab II (dataset) |
+| §3 Metrik T1–T4 | Semua metrik + per kelas severity | Bab III (hasil) |
+| §4 Ablasi enrichment | On vs off | Bab III/IV (pembahasan) |
+| §5 Prompt injection | Success rate + detail kasus | Bab IV (ketahanan) |
+| §6 FP/FN | Daftar kasus T1 | Bab IV (analisis kesalahan) |
+| §7 Daftar file | Status setiap artefak | Lampiran |
+| §8 Reproduksi | Perintah untuk mengulang | Lampiran |
+| §9 Batasan | Hal yang wajib ditulis jujur | Bab IV (validitas) |
+
+> Jika §6 kosong, bukan berarti tidak ada kesalahan sama sekali. Periksa
+> `severity_mismatches_*.csv`, `category_mismatches_*.csv`, dan
+> `verdict_mismatches_*.csv`; ketiganya memuat kesalahan non-T1 untuk analisis
+> kualitatif.
 
 ---
 
@@ -576,34 +906,58 @@ docker compose restart api            # muat ulang setelah edit kode
 ## Alternatif: Dataset Sintetis (tanpa menjalankan lab serangan)
 
 Bila Anda tidak ingin menjalankan skenario serangan (Langkah 3), pakai dataset
-sintetis yang sudah disiapkan. Dataset ini **bukan serangan nyata** — lihat
-`LAB_SETUP.md` §7. Aplikasi tetap berjalan lewat Docker Compose seperti biasa.
+sintetis: **549 alert → 160 grup → 110 grup test**. Dataset ini **bukan
+serangan nyata** — lihat `LAB_SETUP.md` §7. Aplikasi tetap berjalan lewat
+Docker Compose seperti biasa.
+
+Cara tercepat:
 
 ```bash
-# 1) Buat ulang dataset sintetis
-docker compose run --rm cli scripts/generate_synthetic_data.py
-#    PERHATIAN: langkah ini menimpa data/raw/attack_log.jsonl dan data/samples/*.
-#    Cadangkan dulu bila sudah punya log lab asli:
-#    cp data/raw/attack_log.jsonl data/raw/attack_log.asli.jsonl
+./execute.sh --dataset synthetic
+```
 
-# 2) Bangun database dari dataset sintetis
+Perintah manual yang setara:
+
+```bash
+# 1) Cadangkan data lama (WAJIB: generator menimpa attack_log + samples)
+mkdir -p data/backup
+cp -p data/raw/attack_log.jsonl data/backup/attack_log.$(date -u +%Y%m%dT%H%M%SZ).jsonl
+cp -p data/raw/eve.json data/backup/eve.$(date -u +%Y%m%dT%H%M%SZ).json 2>/dev/null || true
+
+# 2) Buat ulang dataset sintetis (549 alert, 160 run)
+docker compose run --rm cli scripts/generate_synthetic_data.py
+
+# 3) Bangun database dari dataset sintetis
+rm -f data/soc.db data/soc.db-wal data/soc.db-shm
 docker compose run --rm cli -m soc_assistant.cli pipeline \
   --eve data/raw/eve_synthetic.json \
   --attack-log data/raw/attack_log.jsonl
 
-# 3) Cek isi database
+# 4) Verifikasi label (harus 160 label, 0 needs_review)
 docker compose run --rm cli -m soc_assistant.cli status
 
-# 4) Baseline
+# 5) Baseline
 docker compose run --rm cli -m soc_assistant.eval.baselines --split test
 
-# 5) Pilot evaluasi LLM (7 grup beragam)
+# 6) Evaluasi penuh: enrichment on lalu off
 docker compose run --rm cli -m soc_assistant.eval.run \
-  --split dev --limit 7 --name pilot-dev-diverse
+  --split test --enrichment on --name full-test
+docker compose run --rm cli -m soc_assistant.eval.run \
+  --split test --enrichment off --name full-test-noenrich
+
+# 7) Uji prompt injection
+docker compose run --rm cli -m soc_assistant.eval.injection
+
+# 8) Test suite
+docker compose run --rm cli -m pytest -q
+
+# 9) Paket data laporan
+docker compose run --rm cli scripts/build_report_data.py \
+  --dataset synthetic --main-run full-test --noenrich-run full-test-noenrich
 ```
 
-Hasil yang sudah terverifikasi pada dataset sintetis ada di `reports/`
-(`baselines_test.csv`, `report_pilot-dev-diverse.md`, confusion PNG, errors CSV).
+Hasil akhirnya sama dengan `./execute.sh`: `reports/REPORT_DATA.md` beserta
+seluruh artefak pendukung.
 
 ---
 
@@ -633,7 +987,10 @@ docker compose run --rm cli scripts/<skrip>.py
 | `docker compose run --rm cli -m soc_assistant.eval.run --provider openai_compat --model deepseek-v4.1-flash ...` | Evaluasi dengan provider cloud |
 | `docker compose run --rm cli -m soc_assistant.eval.injection` | Uji ketahanan prompt injection |
 | `docker compose run --rm cli scripts/smoke_test.py` | Triase satu alert contoh |
+| `docker compose run --rm cli scripts/generate_synthetic_data.py` | Buat ulang dataset sintetis (menimpa `attack_log` + `samples`) |
+| `docker compose run --rm cli scripts/build_report_data.py --dataset synthetic` | Susun `reports/REPORT_DATA.md` + CSV audit |
 | `docker compose run --rm cli -m pytest -q` | Jalankan seluruh test |
+| `./execute.sh` | Jalankan seluruh pipeline end-to-end (lihat bagian Jalur Cepat) |
 
 Perintah lab & layanan (bukan perintah Python):
 
@@ -864,23 +1221,26 @@ pengulangan skenario.
 ```
 .
 ├── docker-compose.yml      # Seluruh stack: lab (include) + api + dashboard + cli
+├── execute.sh              # Satu perintah: data -> baseline -> eval -> laporan
 ├── docker/soc.Dockerfile   # Image aplikasi (FastAPI, Streamlit, CLI)
 ├── pyproject.toml          # Paket editable + konfigurasi pytest
 ├── .env.example            # Konfigurasi provider, model, DB, window, dsb.
 ├── config/assets.yaml      # Inventaris aset untuk enrichment
 ├── data/
 │   ├── soc.db              # Database SQLite (jangan di-commit)
+│   ├── backup/             # Cadangan otomatis sebelum reset
 │   ├── raw/                # eve.json / eve_synthetic.json / attack_log.jsonl
 │   └── samples/            # Sampel demo + injection_tests.json
 ├── prompts/                # System + user prompt v1
 ├── src/soc_assistant/      # normalize, ingest, grouping, enrich, llm,
-│                           # triage, eval, db, api, cli
+│                           # triage, eval, db, api, cli, labeling
 ├── dashboard/app.py        # Streamlit dashboard
 ├── lab/                    # compose lab, suricata, scripts (termasuk
 │                           # setup_dvwa.sh), wordlists
-├── scripts/                # smoke_test.py, generate_synthetic_data.py
+├── scripts/                # execute helpers: smoke_test, generate_synthetic,
+│                           # build_report_data
 ├── tests/                  # unit + integrasi (mock httpx, tanpa API nyata)
-├── reports/                # Artefak evaluasi
+├── reports/                # Artefak evaluasi + REPORT_DATA.md
 └── PLAN.md · ARCHITECTURE.md · DATABASE.md · LLM_SPEC.md
     LAB_SETUP.md · EVALUATION.md · REPORT_AND_DEMO.md · REVIEW.md
 ```
@@ -891,6 +1251,15 @@ pengulangan skenario.
 
 - Provider LLM dikonfigurasi lewat `.env`: `ollama` (lokal) atau
   `openai_compat` (cloud OpenAI-compatible). API key hanya di `.env`.
+- **Label ground truth** dibuat otomatis dari `attack_log.jsonl` dengan
+  pencocokan run terdekat (jarak → irisan interval → waktu mulai). Signature
+  alert tidak menentukan label. Grup dengan catatan `needs_review` wajib
+  diperiksa manusia sebelum angka test dikutip.
+- Evaluasi kuantitatif final memakai **split test** (bukan dev). Split dibekukan
+  setelah `pipeline` pertama; jangan menjalankan ulang dengan `--force-split`
+  setelah evaluasi, karena akan mengubah komposisi test.
+- `reports/REPORT_DATA.md` adalah titik masuk untuk menulis Bab III/IV. Angka
+  wajib diambil dari file itu/CSV pendukung, bukan dari ingatan.
 - Konfigurasi lewat `.env` / `config.py`, tidak di-hardcode.
 - Deterministik bila didukung: `temperature=0`, `seed=42` (Ollama). Provider
   cloud yang tidak mendukung `seed` mengandalkan `temperature=0`.

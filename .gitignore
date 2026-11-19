@@ -14,3 +14,10 @@ __pycache__
 
 # cadangan data lab saat pengujian end-to-end
 .test-backup/
+
+# cadangan otomatis execute.sh + log eksekusi + DB sementara
+data/backup/
+data/_*.db
+data/_*.db-wal
+data/_*.db-shm
+reports/execute_*.log

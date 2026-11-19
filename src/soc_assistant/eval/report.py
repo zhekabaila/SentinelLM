@@ -145,7 +145,10 @@ def save_model_comparison(row: dict[str, Any], path: Path) -> Path:
     _ensure_dir(path.parent)
     fields = [
         "method",
+        "provider",
+        "model",
         "split",
+        "enrichment",
         "n",
         "precision",
         "recall",
@@ -352,7 +355,10 @@ def write_run_artifacts(
         "comparison_csv": save_model_comparison(
             {
                 "method": run_name,
+                "provider": config.get("provider"),
+                "model": config.get("model"),
                 "split": config.get("split"),
+                "enrichment": config.get("enrichment"),
                 "n": flat["n"],
                 "precision": flat["precision"],
                 "recall": flat["recall"],
