@@ -50,7 +50,7 @@ pembungkus perintah-perintah manual; tidak ada logika tersembunyi.
 | 4b | Verifikasi label otomatis (wajib setelah perubahan logika labeling) |
 | 5 | Jalankan baseline (tanpa LLM) |
 | 6 | Jalankan triase & evaluasi LLM (enrichment on/off + injection) |
-| 6.4 | Perbandingan 3 model (opsional, `--compare-models`) |
+| 6.4 | Perbandingan 3 model (`--compare-models`; wajib bila Bab III butuh tabel perbandingan) |
 | 6.7 | Susun paket data laporan (`reports/REPORT_DATA.md`) |
 | 7 | Backend API (sudah otomatis di Docker) |
 | 8 | Dashboard (sudah otomatis di Docker) |
@@ -79,14 +79,19 @@ injection → pytest → paket data laporan.
 # Rekam ulang lab otomatis (stack harus bisa dinyalakan), 5 siklus serangan
 ./execute.sh --dataset lab --collect-lab --rounds 5
 
-# Sekalian bandingkan 3 model lokal (lihat Langkah 6.4)
-./execute.sh --limit 20 --compare-models "ollama:qwen2.5:3b-instruct,ollama:qwen2.5:7b-instruct,ollama:llama3.1:8b"
+# Jalur final untuk laporan: run utama + ablasi enrichment + 2 model pembanding
+./execute.sh --compare-models "openai_compat:databyte-m1,openai_compat:MiniMax-M3"
 ```
+
+> **Jangan pakai `./execute.sh` tanpa `--compare-models` untuk hasil final.** Script
+> ini mereset `data/soc.db`, sehingga run `cmp-*` ikut terhapus dan §4b
+> `REPORT_DATA.md` akan menyusut jadi satu baris. Lihat Langkah 6.4.
 
 > **Perkiraan waktu.** Dengan provider cloud (`deepseek-v4.1-flash`, ~15–20
 > detik/grup), evaluasi penuh 110 grup test × 2 konfigurasi ≈ **60–75 menit**.
-> Gunakan `--limit 20` bila hanya ingin memvalidasi alur. Semua progres masuk
-> ke `reports/execute_<timestamp>.log`.
+> Tambah 2 model pembanding (`databyte-m1` ~7 s, `MiniMax-M3` ~15 s per grup)
+> ≈ **+50 menit**. Gunakan `--limit 20` bila hanya ingin memvalidasi alur. Semua
+> progres masuk ke `reports/execute_<timestamp>.log`.
 
 ### Opsi `execute.sh`
 
@@ -687,56 +692,83 @@ Perbandingan model hanya sah bila `split`, `prompt_version`, dan `enrichment`
 sama. Karena itu semua run pembanding memakai **split test, prompt v1,
 enrichment on**, dan hanya nama model/provider yang berbeda.
 
-**Prasyarat (bila memakai model lokal):**
+**Set model yang dipakai proyek ini** (semua lewat provider cloud
+`openai_compat`, tanpa Ollama):
+
+| Peran | Model | Kode | Catatan |
+|---|---|---|---|
+| Utama | Deepseek V4.1 Flash | `deepseek-v4.1-flash` | Model acuan, run `full-test` n=110 |
+| Pembanding 1 | DataByte M1 | `databyte-m1` | Model in-house DataByte |
+| Pembanding 2 | MiniMax M3 | `MiniMax-M3` | Vendor independen, kelas full (bukan Flash) |
+
+Model lain di akun DataByte **tidak dipakai** dan alasannya:
+
+- `muse-spark-1.2-contributor`, `muse-spark-1.3-contributor` — gagal memenuhi
+  skema JSON: 3 percobaan habis, `valid_json=0`.
+- `hy4-flash-free` — tier *free*, butuh retry; kapasitas tidak stabil sehingga
+  tidak reproducible untuk angka final.
+- `MiniMax-M3.1-Flash` — satu vendor dengan `MiniMax-M3` tetapi lebih lambat
+  dan butuh retry; redundan.
+- `mimo-v2.6-flash` — valid, tapi ~23,5 detik/grup (≈ 43 menit untuk 110 grup).
+  Simpan sebagai cadangan bila ingin vendor ketiga.
+- Model ber-ID slash (`anthropic/…`, `google/…`, `moonshotai/…`) — di luar kuota
+  plan, ditolak `402 saldo tidak mencukupi`.
+
+**Prasyarat:** `.env` sudah berisi `LLM_PROVIDER=openai_compat`,
+`LLM_BASE_URL`, dan `LLM_API_KEY`. Cek daftar model yang benar-benar bisa
+dipanggil:
 
 ```bash
-# Ollama harus berjalan di HOST (bukan di kontainer), dan model sudah di-pull.
-ollama list
-ollama pull qwen2.5:3b-instruct
-ollama pull qwen2.5:7b-instruct
-ollama pull llama3.1:8b
-
-# Pastikan container bisa menjangkau Ollama di host.
-grep OLLAMA_URL .env      # harus http://host.docker.internal:11434
+set -a && source .env && set +a
+curl -s -H "Authorization: Bearer $LLM_API_KEY" "$LLM_BASE_URL/models" \
+  | python3 -c "import sys,json; print(*[m['id'] for m in json.load(sys.stdin)['data']], sep='\n')"
 ```
 
-**Cara 1 — satu perintah (`execute.sh`):**
+**Cara 1 — satu perintah (`execute.sh`), dari kondisi database kosong:**
 
 ```bash
-# Bandingkan 3 model lokal. --limit 0 (default) = seluruh 110 grup test.
-./execute.sh --limit 20 --compare-models "ollama:qwen2.5:3b-instruct,ollama:qwen2.5:7b-instruct,ollama:llama3.1:8b"
+./execute.sh --compare-models "openai_compat:databyte-m1,openai_compat:MiniMax-M3"
 ```
 
-- Setiap entri menghasilkan run `cmp-<model>` (mis. `cmp-qwen2.5-7b-instruct`).
+Perintah ini menjalankan semuanya: pipeline, baseline B0/B1/B2, run utama,
+ablasi enrichment off, kedua run pembanding, uji prompt injection, pytest, lalu
+`reports/REPORT_DATA.md`. Jangan menambahkan `--skip-enrich-off` bila Tabel B
+(ablasi) masih dibutuhkan di laporan.
+
+- Setiap entri menghasilkan run `cmp-<model>` (mis. `cmp-databyte-m1`).
 - Hasil masuk `reports/model_comparison.csv` dan §4b `reports/REPORT_DATA.md`.
-- `--compare-models` juga bisa mencampur provider, mis.
-  `"openai_compat:deepseek-v4.1-flash,ollama:qwen2.5:7b-instruct"`.
+- Format entri `provider:model`, dipisah koma, boleh campur provider.
 
-**Cara 2 — manual (sama persis dengan yang dilakukan `execute.sh`):**
+**Cara 2 — manual, saat database sudah berisi run utama** (jangan jalankan
+pipeline ulang karena `ingest` akan menggandakan alert):
 
 ```bash
-for spec in "qwen2.5:3b-instruct" "qwen2.5:7b-instruct" "llama3.1:8b"; do
-  slug="$(printf '%s' "$spec" | tr ':/' '--')"
+for spec in "databyte-m1" "MiniMax-M3"; do
   docker compose run --rm cli -m soc_assistant.eval.run \
     --split test --prompt-version v1 --enrichment on \
-    --provider ollama --model "$spec" --name "cmp-$slug"
+    --provider openai_compat --model "$spec" --name "cmp-$spec"
 done
 
 docker compose run --rm cli scripts/build_report_data.py \
   --dataset synthetic --main-run full-test --noenrich-run full-test-noenrich
 ```
 
-**Waktu & biaya.** Model lokal di CPU bisa 60–120 detik/grup; 3 model × 110
-grup ≈ **6–11 jam**. Untuk uji cepat pakai `--limit 20` (≈ 1–2 jam) dan
-**jangan** mengutip angka `--limit` kecil sebagai hasil final. Provider cloud
-jauh lebih cepat (~15–20 detik/grup).
+**Waktu & biaya.** Dengan provider cloud: `databyte-m1` ≈ 7 detik/grup,
+`MiniMax-M3` ≈ 8 detik/grup → 2 run × 110 grup ≈ **26–35 menit**. Billing
+bersifat kuota (bukan saldo rupiah): `databyte-m1` 1,5 unit/panggilan,
+`MiniMax-M3` 4 unit/panggilan. Untuk uji cepat pakai `--limit 20` dan **jangan**
+mengutip angka `--limit` kecil sebagai hasil final.
+
+> Bila memakai Ollama (tidak dipakai di proyek ini): model harus di-pull di
+> host, `OLLAMA_URL` = `http://host.docker.internal:11434`, dan CPU bisa
+> 60–120 detik/grup sehingga 3 model × 110 grup ≈ 6–11 jam.
 
 **Tanpa mengganggu database utama.** Pakai `--db` agar pilot tidak menimpa
 `data/soc.db`:
 
 ```bash
 ./execute.sh --db data/_pilot.db --limit 10 \
-  --compare-models "ollama:qwen2.5:3b-instruct"
+  --compare-models "openai_compat:databyte-m1"
 ```
 
 > Perhatian: `build_report_data.py` memangkas `metrics_runs.csv` dan

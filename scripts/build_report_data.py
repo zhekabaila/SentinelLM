@@ -597,8 +597,10 @@ def build_report_data(
         lines.append("")
         lines.append(
             "> Bandingkan model hanya bila `split`, `prompt_version`, dan `enrichment` sama. "
-            "Perhatikan kolom `Provider`: model `ollama` berjalan lokal (CPU/GPU host) dan "
-            "latensinya tidak sebanding dengan provider cloud."
+            "Latensi hanya sebanding bila `Provider` dan lokasi eksekusinya sama; model lokal "
+            "(mis. `ollama`) berjalan di CPU/GPU host sehingga tidak sebanding dengan cloud. "
+            "Provider tanpa `seed` membuat hasil antar-run bervariasi, jadi jangan klaim selisih "
+            "kecil sebagai signifikan tanpa run ulang."
         )
     else:
         lines.append(
@@ -711,9 +713,20 @@ def build_report_data(
     lines.append("## 8. Cara Mereproduksi")
     lines.append("")
     lines.append("```bash")
-    lines.append("./execute.sh --dataset synthetic")
+    lines.append("# reproduksi penuh termasuk perbandingan model")
+    lines.append(
+        './execute.sh --compare-models '
+        '"openai_compat:databyte-m1,openai_compat:MiniMax-M3"'
+    )
+    lines.append("")
     lines.append("# atau data lab nyata:")
-    lines.append("./execute.sh --dataset lab --rounds 20")
+    lines.append(
+        './execute.sh --dataset lab --compare-models '
+        '"openai_compat:databyte-m1,openai_compat:MiniMax-M3"'
+    )
+    lines.append("")
+    lines.append("# tanpa perbandingan model (run cmp-* akan hilang dari §4b):")
+    lines.append("./execute.sh --dataset synthetic")
     lines.append("```")
     lines.append("")
     lines.append("Perintah manual lengkap ada di `README.md`.")
@@ -737,8 +750,14 @@ def build_report_data(
         "perlu diperiksa manusia."
     )
     lines.append(
-        "- Satu model/provider dan satu prompt version; klaim generalisasi "
-        "harus dibatasi. Perbandingan model hanya sah bila split/prompt sama."
+        "- Perbandingan model memakai beberapa model tetapi **satu provider cloud "
+        "dan satu prompt version**; klaim generalisasi ke provider lain harus "
+        "dibatasi. Perbandingan hanya sah bila split, prompt, dan enrichment sama."
+    )
+    lines.append(
+        "- Selisih antar model pada satu run tidak otomatis signifikan: interval "
+        "bootstrap F1 saling tumpang tindih. Sebutkan CI sebelum menyimpulkan "
+        "satu model lebih baik."
     )
     lines.append(
         "- CI bootstrap lebar pada n kecil; jangan mengutip F1 tanpa n dan CI."

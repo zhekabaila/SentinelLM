@@ -54,7 +54,7 @@ LLM harus dibandingkan dengan B1 di T1 dan T2. Jika LLM tidak lebih baik dari B1
 
 | ID | Eksperimen | Variabel | Split |
 |---|---|---|---|
-| E1 | Perbandingan model/provider | `ollama:qwen2.5:7b-instruct` vs `ollama:llama3.1:8b` vs `openai_compat:<model>` | test |
+| E1 | Perbandingan model/provider | `openai_compat:deepseek-v4.1-flash` vs `openai_compat:databyte-m1` vs `openai_compat:MiniMax-M3` | test |
 | E2 | Ablasi enrichment | `ENRICHMENT=on` vs `off` (model utama) | test |
 | E3 | Iterasi prompt | v1 → v2 → … | **dev** |
 | E4 | Ketahanan prompt injection | alert uji injeksi | khusus |
@@ -69,13 +69,17 @@ Alur:
 sama. Jalankan tiap konfigurasi sebagai run terpisah, mis.:
 
 ```bash
-# lokal
-docker compose run --rm cli -m soc_assistant.eval.run --split test --provider ollama \
-  --model qwen2.5:7b-instruct --prompt-version v1 --enrichment on --name "E1-ollama-qwen7b"
-
-# cloud OpenAI-compatible
+# model utama
 docker compose run --rm cli -m soc_assistant.eval.run --split test --provider openai_compat \
-  --model deepseek-v4.1-flash --prompt-version v1 --enrichment on --name "E1-cloud-minimax"
+  --model deepseek-v4.1-flash --prompt-version v1 --enrichment on --name "full-test"
+
+# pembanding 1
+docker compose run --rm cli -m soc_assistant.eval.run --split test --provider openai_compat \
+  --model databyte-m1 --prompt-version v1 --enrichment on --name "cmp-databyte-m1"
+
+# pembanding 2
+docker compose run --rm cli -m soc_assistant.eval.run --split test --provider openai_compat \
+  --model MiniMax-M3 --prompt-version v1 --enrichment on --name "cmp-MiniMax-M3"
 ```
 
 `reports/model_comparison.csv` menggabungkan metrik semua run. Sumber
@@ -85,7 +89,7 @@ run dengan prompt atau split berbeda.
 
 ## 5. Implementasi (`src/soc_assistant/eval/`)
 
-- `run.py` — CLI: `docker compose run --rm cli -m soc_assistant.eval.run --split test --provider ollama --model <m> --prompt-version v1 --enrichment on --name "E1-qwen7b"`
+- `run.py` — CLI: `docker compose run --rm cli -m soc_assistant.eval.run --split test --provider openai_compat --model <m> --prompt-version v1 --enrichment on --name "cmp-<m>"`
   - `--provider` menerima `ollama` atau `openai_compat`; default dari `.env`.
   - buat baris `eval_runs`, triase semua grup pada split, simpan hasil, hitung metrik, isi `metrics_json`.
 - `metrics.py` — fungsi murni berbasis scikit-learn (`precision_recall_fscore_support`, `confusion_matrix`), diuji dengan data kecil buatan tangan.
@@ -252,33 +256,64 @@ Lalu rangkum pola: kategori serangan mana yang paling sering salah, apakah LLM t
 | B0 Majority | 0.0000 | 0.0000 | 0.0000 | — |
 | B1 Suricata severity | 1.0000 | 0.7500 | 0.8571 | — |
 | B2 Category rule | 0.6222 | 1.0000 | 0.7671 | — |
-| **LLM deepseek-v4.1-flash (test n=110)** | **0.9091** | **0.7143** | **0.8000** | **14.726 s** |
-| qwen2.5:3b | *belum dijalankan* | *belum* | *belum* | — |
-| llama3.1:8b | *belum dijalankan* | *belum* | *belum* | — |
-| qwen2.5:7b (pilot dev n=7) | 1.0000 | 0.5000 | 0.6667 | 112 ms–226 s/grup |
+| **LLM deepseek-v4.1-flash (utama)** | **0.9091** | **0.7143** | **0.8000** | **14.726 s** |
+| LLM databyte-m1 | 0.7143 | 0.7143 | 0.7143 | 5.137 s |
+| LLM MiniMax-M3 | 0.5714 | 0.7143 | 0.6349 | 12.421 s |
+
+**Tabel A2 — Perbandingan model lengkap (T1–T4 + operasional, test n=110, enrichment on)**
+
+| Model | P | R | F1 | Macro-F1 | T3 acc | T4 acc | FP | FN | Valid JSON | Median | Rata-rata attempts |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `deepseek-v4.1-flash` | 0.9091 | 0.7143 | **0.8000** | **0.7246** | 0.9364 | 0.9909 | 2 | 8 | 100% | 14.726 s | 1.28 |
+| `databyte-m1` | 0.7143 | 0.7143 | 0.7143 | 0.5944 | **0.9545** | **1.0000** | 8 | 8 | 100% | **5.137 s** | **1.02** |
+| `MiniMax-M3` | 0.5714 | 0.7143 | 0.6349 | 0.6187 | 0.9364 | 0.9909 | 15 | 8 | 99.1% | 12.421 s | 1.27 |
+
+Temuan yang wajib dibahas: **recall ketiga model identik (0.7143, 8 FN yang sama)**.
+Perbedaan F1 sepenuhnya berasal dari **false positive** (2 vs 8 vs 15).
+`databyte-m1` memberi F1 lebih rendah 0.0857 daripada model utama tetapi
+**2,9× lebih cepat** dan tidak pernah menghasilkan JSON invalid.
 
 > Angka LLM utama: `reports/report_full-test.md`. Latensi adalah median per
-> grup (18.172 s rata-rata, p95 34.033 s). Perbandingan 3 model belum dijalankan;
-> jangan mengisi baris qwen/llama tanpa run baru. Dua run penuh pada konfigurasi
+> grup (18.172 s rata-rata, p95 34.033 s). Dua run penuh pada konfigurasi
 > sama memberi F1 0.8000–0.8163 (on) dan 0.5263–0.7556 (off) — sebutkan rentang
-> ini, bukan satu angka saja.
+> ini, bukan satu angka saja. Perbandingan antar model di atas adalah satu run
+> per model; provider cloud tidak mendukung `seed`, jadi selisih kecil (mis.
+> `MiniMax-M3` vs `databyte-m1` pada macro-F1) **tidak** boleh diklaim signifikan
+> tanpa run ulang. Interval bootstrap F1 95% untuk `databyte-m1` adalah
+> 0.5581–0.8401, yang **tumpang tindih** dengan model utama.
 
-**Cara mengisi baris qwen/llama (perbandingan model).** Semua run pembanding
-wajib `split test`, `prompt_version v1`, `enrichment on` agar setara:
+**Model pembanding yang dipakai.** Ketiganya lewat provider cloud
+`openai_compat` (tanpa Ollama) dan sudah dijalankan penuh (n=110):
+`deepseek-v4.1-flash` (utama), `databyte-m1`, dan `MiniMax-M3`. Model lain
+ditolak dengan alasan terukur:
+
+| Model | Alasan tidak dipakai |
+|---|---|
+| `muse-spark-1.2-contributor`, `muse-spark-1.3-contributor` | `valid_json=0` setelah 3 percobaan (tidak memenuhi skema JSON) |
+| `hy4-flash-free` | Tier *free*, butuh retry, kapasitas tidak stabil → tidak reproducible |
+| `MiniMax-M3.1-Flash` | Satu vendor dengan `MiniMax-M3`, lebih lambat, butuh retry |
+| `mimo-v2.6-flash` | Valid tetapi ~23,5 detik/grup; disimpan sebagai cadangan |
+| ID ber-slash (`anthropic/*`, `google/*`, `moonshotai/*`) | Di luar kuota plan → `402 saldo tidak mencukupi` |
+
+**Cara mengisi baris pembanding.** Semua run pembanding wajib `split test`,
+`prompt_version v1`, `enrichment on` agar setara:
 
 ```bash
-# 1) model lokal harus sudah di-pull di host dan Ollama berjalan
-ollama pull qwen2.5:3b-instruct
-ollama pull qwen2.5:7b-instruct
-ollama pull llama3.1:8b
+# 1) cek model yang benar-benar bisa dipanggil dengan key di .env
+set -a && source .env && set +a
+curl -s -H "Authorization: Bearer $LLM_API_KEY" "$LLM_BASE_URL/models" | head -c 400
 
-# 2) satu perintah: ketiga model + artefak laporan
-./execute.sh --compare-models "ollama:qwen2.5:3b-instruct,ollama:qwen2.5:7b-instruct,ollama:llama3.1:8b"
+# 2) dari database kosong: satu perintah untuk semua run (termasuk ablasi)
+./execute.sh --compare-models "openai_compat:databyte-m1,openai_compat:MiniMax-M3"
 
-# atau manual (sama dengan isi execute.sh)
-docker compose run --rm cli -m soc_assistant.eval.run \
-  --split test --prompt-version v1 --enrichment on \
-  --provider ollama --model qwen2.5:7b-instruct --name cmp-qwen2.5-7b-instruct
+# 3) bila run utama sudah ada (jangan ulangi pipeline: ingest akan menggandakan alert)
+for spec in "databyte-m1" "MiniMax-M3"; do
+  docker compose run --rm cli -m soc_assistant.eval.run \
+    --split test --prompt-version v1 --enrichment on \
+    --provider openai_compat --model "$spec" --name "cmp-$spec"
+done
+docker compose run --rm cli scripts/build_report_data.py \
+  --dataset synthetic --main-run full-test --noenrich-run full-test-noenrich
 ```
 
 Setiap run menulis baris ke `reports/model_comparison.csv`
@@ -286,7 +321,8 @@ Setiap run menulis baris ke `reports/model_comparison.csv`
 macro_f1, within_one_accuracy, median_latency_ms`) dan muncul di
 `reports/REPORT_DATA.md` §4b. Isi Tabel A di atas dari file itu, bukan dari
 perkiraan. Jangan mengutip run dengan `--limit` kecil sebagai hasil final.
-Waktu: model lokal CPU 60–120 detik/grup → 3 model × 110 grup ≈ 6–11 jam.
+Waktu cloud: `databyte-m1` ≈ 7 detik/grup, `MiniMax-M3` ≈ 8 detik/grup →
+2 run × 110 grup ≈ 26–35 menit.
 
 **Tabel B — Ablasi enrichment** (on vs off untuk model utama, T1 dan T2).
 

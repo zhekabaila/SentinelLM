@@ -1,3 +1,0 @@
-run,name,split,model,prompt_version,enrichment,n,precision,recall,f1,f1_ci_low,f1_ci_high,accuracy,tp,fp,fn,tn,macro_f1,within_one_accuracy,t3_precision,t3_recall,t3_f1,t4_accuracy,t4_macro_f1,valid_json_rate,inconsistency_rate,avg_latency_ms,median_latency_ms,p95_latency_ms,avg_attempts
-1,full-test,test,deepseek-v4.1-flash,v1,on,110,0.9091,0.7143,0.8,0.6531,0.9091,0.9091,20,2,8,80,0.7246,0.9364,1.0,0.9247,0.9609,0.9909,0.9907,100.0,0.0,18171.6,14726.0,34033.3,1.28
-2,full-test-noenrich,test,deepseek-v4.1-flash,v1,off,110,1.0,0.3571,0.5263,0.2999,0.7001,0.8364,10,0,18,82,0.6681,0.9364,1.0,0.9677,0.9836,0.9727,0.9724,100.0,0.0,16043.39,14372.0,28863.9,1.12

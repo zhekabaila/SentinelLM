@@ -34,7 +34,7 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 | Dataset nyata ≥400 alert / ≥150 grup | **Belum** — diganti dataset sintetis 549/160 | `data/raw/eve_synthetic.json` |
 | Evaluasi LLM skala penuh | Selesai — 2 run penuh test 110 grup; T1 F1 0.8000–0.8163 (on) / 0.5263–0.7556 (off) | `reports/report_full-test.md` |
 | Ablasi enrichment on vs off | Selesai — on selalu menaikkan recall & F1; besar selisih bervariasi antar-run | `reports/run_summary.csv` |
-| Perbandingan 3 model | **Belum dijalankan** — perintah & dukungan `execute.sh --compare-models` sudah siap dan diuji end-to-end; butuh `ollama pull` 3 model (6–11 jam di CPU) | `README.md` §6.4, `reports/model_comparison.csv` |
+| Perbandingan 3 model | **Selesai** — `deepseek-v4.1-flash` F1 0.8000 (FP 2, 14,7 s) · `databyte-m1` F1 0.7143 (FP 8, **5,1 s**, JSON 100%) · `MiniMax-M3` F1 0.6349 (FP 15, 12,4 s, JSON 99,1%); recall ketiganya identik 0.7143 | `EVALUATION.md` §8 Tabel A/A2, `reports/model_comparison.csv`, `reports/REPORT_DATA.md` §4b |
 | Laporan akhir + video demo | **Belum** | `REPORT_AND_DEMO.md` |
 
 ---
@@ -158,6 +158,7 @@ Semua anggota harus paham seluruh alur karena dosen bisa bertanya silang.
 | 2026-11-18 | Evaluasi final skala penuh dijalankan pada **110 grup test** (sintetis) dengan `deepseek-v4.1-flash`, enrichment on/off, dua kali | Run 1: F1 0.8163 (on) / 0.7556 (off). Run 2: 0.8000 / 0.5263. Arah ablasi konsisten (on lebih baik), besar selisih tidak stabil karena provider cloud tanpa `seed` — dilaporkan sebagai rentang |
 | 2026-11-18 | `execute.sh` + `scripts/build_report_data.py` menjadi jalur utama produksi data laporan | Satu perintah dari data mentah sampai `reports/REPORT_DATA.md`; artefak lama dicadangkan ke `data/backup/<timestamp>/` sebelum reset |
 | 2026-11-18 | Perbandingan model masuk `execute.sh --compare-models` dan `--db` | `model_comparison.csv` kini menyimpan `provider`, `model`, `enrichment` agar dua model/provider bisa dibedakan; hasil diringkas di `REPORT_DATA.md` §4b (hanya run split test + enrichment on). Diuji end-to-end dengan DB terpisah (`--db`) agar artefak final tidak tercemar |
+| 2026-11-19 | Pembanding = `databyte-m1` + `MiniMax-M3`, bukan model lokal | Ollama dinilai terlalu berat. Uji 1 alert per model: `databyte-m1` 6,7 s (JSON valid 1×), `MiniMax-M3` 7,6 s (valid 1×); `muse-spark-1.2/1.3-contributor` gagal JSON 3× (`valid_json=0`) sehingga tidak layak; `hy4-flash-free` butuh retry (tier free); `MiniMax-M3.1-Flash` lebih lambat dari M3; `mimo-v2.6-flash` 23,5 s. Billing DataByte berbasis kuota, bukan saldo rupiah |
 
 ### Spesifikasi Mesin
 

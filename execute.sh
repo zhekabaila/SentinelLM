@@ -95,8 +95,8 @@ Opsi evaluasi:
   --noenrich-run NAME        Nama run ablasi enrichment (default: full-test-noenrich).
   --compare-models LIST      Jalankan evaluasi tambahan untuk perbandingan model.
                              Format: "provider:model,provider:model,..."
-                             Contoh:
-                               --compare-models "ollama:qwen2.5:3b-instruct,ollama:qwen2.5:7b-instruct,ollama:llama3.1:8b"
+                             Contoh (cloud DataByte):
+                               --compare-models "openai_compat:databyte-m1,openai_compat:MiniMax-M3"
                              Setiap entri menjadi run "cmp-<model>" pada split test,
                              prompt sama, enrichment on. Hasil masuk
                              reports/model_comparison.csv dan §4b REPORT_DATA.md.
@@ -121,7 +121,7 @@ Contoh:
   ./execute.sh --dataset lab --collect-lab --rounds 5
   ./execute.sh --limit 20 --skip-injection
   ./execute.sh --dataset synthetic --skip-backup --skip-tests
-  ./execute.sh --limit 20 --compare-models "ollama:qwen2.5:3b-instruct,ollama:qwen2.5:7b-instruct"
+  ./execute.sh --limit 20 --compare-models "openai_compat:databyte-m1,openai_compat:MiniMax-M3"
 EOF
 }
 
@@ -494,7 +494,7 @@ if [[ "$SKIP_EVAL" -eq 0 && -n "$COMPARE_MODELS" ]]; then
     fi
     [[ -n "$cmp_model" ]] || die "Entri --compare-models tidak valid: '$entry'"
 
-    cmp_slug="$(printf '%s' "$cmp_model" | sed -e 's#[/:]#-#g' -e 's#[^A-Za-z0-9._-]##g')"
+    cmp_slug="$(printf '%s' "$cmp_model" | sed -e 's#[/:]#-#g' -e 's#[^A-Za-z0-9._-]##g' -e 's#^[-_.]*##')"
     cmp_name="cmp-$cmp_slug"
 
     log "    -> $cmp_provider${cmp_provider:+:}$cmp_model (run: $cmp_name)"

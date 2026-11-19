@@ -9,10 +9,12 @@ Provider dipilih lewat `.env` (`LLM_PROVIDER`):
 | `ollama` (lokal) | `OLLAMA_MODEL` | `qwen2.5:7b-instruct` | Evaluasi final dan demo luring |
 | `openai_compat` (cloud) | `LLM_MODEL` | `deepseek-v4.1-flash` | API OpenAI-compatible, mis. `ai.databyte.co.id` |
 
-Model Ollama pembanding: `llama3.1:8b` (belum dijalankan di mesin ini) dan
-`qwen2.5:3b-instruct` (pengembangan cepat). Untuk provider cloud, daftar model
-yang tersedia dapat dilihat di dashboard provider atau `GET {LLM_BASE_URL}/models`.
-Jangan menebak ID model; verifikasi dulu.
+Model pembanding yang dipakai proyek ini (semua cloud, tanpa Ollama):
+`databyte-m1` dan `MiniMax-M3`, dijalankan pada split test, prompt v1,
+enrichment on. Lihat `EVALUATION.md` §8. Daftar model yang benar-benar bisa
+dipanggil: `GET {LLM_BASE_URL}/models` dengan header `Authorization: Bearer`.
+Jangan menebak ID model; verifikasi dulu — sebagian ID di daftar endpoint
+berada di luar kuota plan dan ditolak `402`.
 
 ## 2. Pemanggilan Provider
 
