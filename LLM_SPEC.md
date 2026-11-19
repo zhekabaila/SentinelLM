@@ -40,7 +40,7 @@ payload = {
         "temperature": settings.LLM_TEMPERATURE,  # 0
         "seed": settings.LLM_SEED,                # 42
         "num_ctx": settings.LLM_NUM_CTX,          # 4096
-        "num_predict": settings.LLM_NUM_PREDICT,  # 1200
+        "num_predict": settings.LLM_NUM_PREDICT,  # 2400
     },
 }
 ```
@@ -75,7 +75,11 @@ payload = {
   disimpan sebagai `raw_response`, `valid_json=0`.
 - **Respons terpotong** (`finish_reason=length`): klien menaikkan `max_tokens`
   (2×, maksimum 4096) sebelum retry, karena model reasoning cloud kadang
-  menghabiskan jatah token sebelum menulis JSON.
+  menghabiskan jatah token sebelum menulis JSON. Nilai awal
+  `LLM_NUM_PREDICT=2400` dipilih dari pengukuran: keluaran JSON final hanya
+  ~500–600 token, tetapi model reasoning dapat memakai >1200 token untuk
+  `reasoning_content` yang tidak ikut terkirim. Dengan 1200, ~37% grup harus
+  retry; dengan 2400, hampir semua selesai pada percobaan pertama.
 - **Seed:** provider cloud belum tentu mendukung `seed`; determinisme
   mengandalkan `temperature=0` dan dicatat sebagai keterbatasan di laporan.
 
