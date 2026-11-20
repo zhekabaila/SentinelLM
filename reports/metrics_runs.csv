@@ -1,0 +1,5 @@
+run,name,split,model,prompt_version,enrichment,n,precision,recall,f1,f1_ci_low,f1_ci_high,accuracy,tp,fp,fn,tn,macro_f1,within_one_accuracy,t3_precision,t3_recall,t3_f1,t4_accuracy,t4_macro_f1,valid_json_rate,inconsistency_rate,avg_latency_ms,median_latency_ms,p95_latency_ms,avg_attempts
+1,full-test,test,deepseek-v4.1-flash,v1,on,110,0.8696,0.7143,0.7843,0.6364,0.898,0.9,20,3,8,79,0.7083,0.9273,1.0,0.9355,0.9667,0.9636,0.968,99.09,0.0,15715.62,12890.0,26568.35,1.24
+2,full-test-noenrich,test,deepseek-v4.1-flash,v1,off,110,1.0,0.3214,0.4865,0.2286,0.6667,0.8273,9,0,19,82,0.6621,0.9364,1.0,0.9462,0.9724,1.0,1.0,100.0,0.0,14017.27,12726.0,25541.3,1.15
+3,cmp-databyte-m1,test,databyte-m1,v1,on,110,0.6176,0.75,0.6774,0.5216,0.8001,0.8182,21,13,7,69,0.5856,0.9273,1.0,0.957,0.978,0.9909,0.9957,99.09,0.0,5382.59,4707.0,9704.05,1.05
+4,cmp-MiniMax-M3,test,MiniMax-M3,v1,on,110,0.5556,0.7143,0.625,0.4614,0.7437,0.7818,20,16,8,66,0.6019,0.9,1.0,0.9247,0.9609,0.9727,0.9838,98.18,0.0,16344.64,9012.5,39274.8,1.1

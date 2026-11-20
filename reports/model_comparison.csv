@@ -1,0 +1,5 @@
+method,provider,model,split,enrichment,n,precision,recall,f1,macro_f1,within_one_accuracy,median_latency_ms
+full-test,openai_compat,deepseek-v4.1-flash,test,on,110,0.8696,0.7143,0.7843,0.7083,0.9273,12890.0
+full-test-noenrich,openai_compat,deepseek-v4.1-flash,test,off,110,1.0,0.3214,0.4865,0.6621,0.9364,12726.0
+cmp-databyte-m1,openai_compat,databyte-m1,test,on,110,0.6176,0.75,0.6774,0.5856,0.9273,4707.0
+cmp-MiniMax-M3,openai_compat,MiniMax-M3,test,on,110,0.5556,0.7143,0.625,0.6019,0.9,9012.5
